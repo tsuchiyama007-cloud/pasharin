@@ -1,0 +1,189 @@
+# iPhone 版を GitHub Actions（macOS）で作る。手元に Mac がなくてもビルドできる。
+#
+# いつ動くか：Actions 画面の「Run workflow」で手動実行したとき／v0.1.0 のようなタグを push したとき
+#   ※ 非公開リポジトリでは、macOS の実行時間は Linux の10倍として数えられるため、push のたびには動かさない
+#
+# できるもの（実行結果ページ下部の「Artifacts」からダウンロード。30日間）
+# 1. pasharin-ios-simulator-…：シミュレーター用のアプリ（いつでも作る。ビルドが通るかの確認用。Mac の Xcode で動かせる）
+# 2. pasharin-ipa-…        ：実機・TestFlight 用の IPA（署名の Secrets を登録したときだけ作る）
+# 3. TestFlight へのアップロード（App Store Connect の API キーの Secrets も登録したときだけ）
+#
+# 必要な Secrets（README の「iPhone 版の署名」を参照。Apple Developer Program（有料）への登録が必要）
+#   IOS_CERTIFICATE_P12_BASE64 / IOS_CERTIFICATE_PASSWORD / IOS_PROVISIONING_PROFILE_BASE64 / IOS_TEAM_ID
+#   （任意）APPSTORE_API_KEY_ID / APPSTORE_API_ISSUER_ID / APPSTORE_API_KEY_P8_BASE64
+name: Build iOS
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    env:
+      CERT_BASE64: ${{ secrets.IOS_CERTIFICATE_P12_BASE64 }}
+      PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+      ASC_KEY_BASE64: ${{ secrets.APPSTORE_API_KEY_P8_BASE64 }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # いちばん新しい Xcode を使う（Expo の新しい版は新しい Xcode が必要）
+      - name: Select Xcode
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_*.app | grep -v -i beta | sort -V | tail -1)
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck and test
+        run: |
+          npm run typecheck
+          npm test
+
+      # App Store には毎回、前回より大きいビルド番号で出す必要がある。Actions の実行番号を使う
+      - name: Decide build number
+        run: echo "IOS_BUILD_NUMBER=$(( ${{ github.run_number }} + ${{ vars.IOS_BUILD_NUMBER_OFFSET || 0 }} ))" >> "$GITHUB_ENV"
+
+      # ios フォルダは毎回 app.json から自動生成する（手で編集しない）。CocoaPods のインストールも行う
+      - name: Generate native iOS project
+        run: npx expo prebuild --platform ios
+        env:
+          CI: 1
+
+      - name: Find Xcode workspace
+        run: |
+          WS=$(ls -d ios/*.xcworkspace | head -1)
+          SCHEME=$(basename "$WS" .xcworkspace)
+          echo "WORKSPACE=$WS" >> "$GITHUB_ENV"
+          echo "SCHEME=$SCHEME" >> "$GITHUB_ENV"
+          echo "workspace: $WS / scheme: $SCHEME"
+
+      # 1. シミュレーター用（署名不要）
+      - name: Build for simulator
+        run: |
+          set -o pipefail
+          xcodebuild -workspace "$WORKSPACE" -scheme "$SCHEME" -configuration Release \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO build | tail -n 80
+          APP=$(ls -d build/sim/Build/Products/Release-iphonesimulator/*.app | head -1)
+          mkdir -p outputs
+          VERSION=$(node -p "require('./app.json').expo.version")
+          echo "BASE=pasharin-v${VERSION}-${IOS_BUILD_NUMBER}" >> "$GITHUB_ENV"
+          (cd "$(dirname "$APP")" && zip -qry "$GITHUB_WORKSPACE/outputs/pasharin-v${VERSION}-${IOS_BUILD_NUMBER}-simulator.zip" "$(basename "$APP")")
+          ls -lh outputs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pasharin-ios-simulator-${{ env.BASE }}
+          path: outputs/*-simulator.zip
+          retention-days: 30
+
+      # 2. 実機・TestFlight 用（署名の Secrets があるときだけ）
+      - name: Set up signing (if registered)
+        if: env.CERT_BASE64 != '' && env.PROFILE_BASE64 != ''
+        env:
+          CERT_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+        run: |
+          if [ -z "$TEAM_ID" ]; then echo "::error::IOS_TEAM_ID の Secret も登録してください。"; exit 1; fi
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD=$(openssl rand -hex 16)
+          echo "$CERT_BASE64" | tr -d '\r\n ' | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          echo "$PROFILE_BASE64" | tr -d '\r\n ' | base64 --decode > "$RUNNER_TEMP/profile.mobileprovision"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/cert.p12" -P "$CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          # プロファイルを Xcode が読む場所に置く（古い Xcode と新しい Xcode の両方の場所）
+          security cms -D -i "$RUNNER_TEMP/profile.mobileprovision" > "$RUNNER_TEMP/profile.plist"
+          UUID=$(/usr/libexec/PlistBuddy -c 'Print UUID' "$RUNNER_TEMP/profile.plist")
+          NAME=$(/usr/libexec/PlistBuddy -c 'Print Name' "$RUNNER_TEMP/profile.plist")
+          for DIR in "$HOME/Library/MobileDevice/Provisioning Profiles" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
+            mkdir -p "$DIR" && cp "$RUNNER_TEMP/profile.mobileprovision" "$DIR/$UUID.mobileprovision"
+          done
+          # 配布方法：App Store / TestFlight 用（既定）か、登録した端末向け（Variables の IOS_EXPORT_METHOD に release-testing）
+          METHOD="${{ vars.IOS_EXPORT_METHOD || 'app-store-connect' }}"
+          node scripts/ios-signing.js "$TEAM_ID" "$NAME" "Apple Distribution"
+          BUNDLE_ID=$(node -p "require('./app.json').expo.ios.bundleIdentifier")
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>${METHOD}</string>
+            <key>teamID</key><string>${TEAM_ID}</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>signingCertificate</key><string>Apple Distribution</string>
+            <key>provisioningProfiles</key><dict><key>${BUNDLE_ID}</key><string>${NAME}</string></dict>
+            <key>uploadSymbols</key><true/>
+          </dict></plist>
+          PLIST
+          echo "SIGNED=1" >> "$GITHUB_ENV"
+          echo "KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+
+      - name: Build signed IPA
+        if: env.SIGNED == '1'
+        run: |
+          set -o pipefail
+          xcodebuild -workspace "$WORKSPACE" -scheme "$SCHEME" -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath build/pasharin.xcarchive archive | tail -n 80
+          xcodebuild -exportArchive -archivePath build/pasharin.xcarchive \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath build/ipa | tail -n 40
+          cp build/ipa/*.ipa "outputs/${BASE}.ipa"
+          ls -lh outputs
+
+      - uses: actions/upload-artifact@v4
+        if: env.SIGNED == '1'
+        with:
+          name: pasharin-ipa-${{ env.BASE }}
+          path: outputs/*.ipa
+          retention-days: 30
+
+      # 3. TestFlight へアップロード（API キーの Secrets があるときだけ）
+      - name: Upload to TestFlight (if API key registered)
+        if: env.SIGNED == '1' && env.ASC_KEY_BASE64 != ''
+        env:
+          ASC_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APPSTORE_API_ISSUER_ID }}
+        run: |
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          echo "$ASC_KEY_BASE64" | tr -d '\r\n ' | base64 --decode > "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          xcrun altool --upload-app -f "outputs/${BASE}.ipa" -t ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### できたファイル（iPhone）"
+            ls outputs 2>/dev/null | sed 's/^/- /'
+            if [ "${SIGNED:-}" != "1" ]; then echo "- ℹ️ 署名の Secrets が未登録のため、シミュレーター用だけを作りました（ビルドが通ることの確認）。"; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Attach to GitHub Release (tag only)
+        if: startsWith(github.ref, 'refs/tags/v') && env.SIGNED == '1'
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes || true
+          gh release upload "$GITHUB_REF_NAME" outputs/*.ipa --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Clean up keychain
+        if: always() && env.KEYCHAIN != ''
+        run: security delete-keychain "$KEYCHAIN" || true
