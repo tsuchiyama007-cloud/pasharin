@@ -1,0 +1,50 @@
+{
+  "name": "pasharin",
+  "version": "0.1.0",
+  "main": "index.ts",
+  "dependencies": {
+    "@expo/metro-runtime": "~58.0.17",
+    "@react-native-async-storage/async-storage": "2.2.0",
+    "expo": "~58.1.0",
+    "expo-battery": "~58.0.4",
+    "expo-constants": "~58.0.16",
+    "expo-file-system": "~58.0.15",
+    "expo-image": "~58.0.19",
+    "expo-image-manipulator": "~58.0.16",
+    "expo-media-library": "~58.0.14",
+    "expo-sqlite": "~58.0.18",
+    "expo-status-bar": "~58.0.5",
+    "expo-system-ui": "~58.0.7",
+    "jpeg-js": "^0.4.4",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-native": "0.88.1",
+    "react-native-safe-area-context": "~5.11.1",
+    "react-native-web": "~0.21.4"
+  },
+  "devDependencies": {
+    "@types/jest": "^30.0.0",
+    "@types/react": "~19.3.0",
+    "jest": "^30.5.2",
+    "jest-expo": "^58.0.16",
+    "typescript": "~6.0.3"
+  },
+  "scripts": {
+    "start": "expo start",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
+    "web": "expo start --web",
+    "typecheck": "tsc --noEmit",
+    "test": "node --no-warnings=ExperimentalWarning node_modules/jest/bin/jest.js",
+    "build:pwa": "node scripts/build-pwa.js",
+    "build:artifact": "node scripts/build-artifact.js"
+  },
+  "private": true,
+  "jest": {
+    "preset": "jest-expo",
+    "testPathIgnorePatterns": [
+      "/node_modules/",
+      "/__tests__/helpers/"
+    ]
+  }
+}

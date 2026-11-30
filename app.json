@@ -1,0 +1,65 @@
+{
+  "expo": {
+    "name": "ぱしゃりん",
+    "slug": "pasharin",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#FFF8F1",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#FFF8F1"
+    },
+    "ios": {
+      "bundleIdentifier": "com.pasharin.app",
+      "supportsTablet": true,
+      "config": {
+        "usesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "package": "com.pasharin.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#E8695C",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "blockedPermissions": [
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.READ_MEDIA_AUDIO",
+        "android.permission.ACCESS_MEDIA_LOCATION",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ],
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "name": "ぱしゃりん",
+      "shortName": "ぱしゃりん",
+      "lang": "ja",
+      "themeColor": "#E8695C",
+      "backgroundColor": "#FFF8F1"
+    },
+    "plugins": [
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "写真を日付ごとに並べたり、ブレや暗さをチェックしたりするために、写真ライブラリを読み取ります。写真の変更・削除・送信はしません。",
+          "savePhotosPermission": false,
+          "isAccessMediaLocationEnabled": false,
+          "granularPermissions": [
+            "photo"
+          ]
+        }
+      ],
+      "expo-sqlite",
+      "expo-image",
+      "./plugins/withAndroidReleaseSigning"
+    ]
+  }
+}
