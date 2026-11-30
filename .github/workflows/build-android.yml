@@ -1,0 +1,138 @@
+# Android：Google Play 用の AAB と、実機確認用の APK を GitHub Actions で作る。
+#
+# - main に push したとき／Actions 画面の「Run workflow」で手動実行したときに動く
+# - できたファイルは、実行結果ページ下部の「Artifacts」からダウンロードできる（30日間）
+#     pasharin-aab-… ：Google Play Console にアップロードする AAB
+#     pasharin-apk-… ：スマホに直接インストールして試す APK
+# - v0.1.0 のようなタグを push すると、Releases ページにも AAB と APK を添付する
+#
+# 署名について（詳しくは README の「Android の署名鍵の登録」）
+# - Secrets に ANDROID_KEYSTORE_BASE64 などを登録すると、アップロード鍵で署名する（Google Play に出せる）
+# - 登録していないときは、テスト用のデバッグ鍵で署名する（APK は試せるが、AAB は Google Play に出せない）
+name: Build Android (AAB / APK)
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck and test
+        run: |
+          npm run typecheck
+          npm test
+
+      # Google Play には毎回、前回より大きい通し番号（versionCode）で出す必要がある。
+      # Actions の実行番号を使う。番号を飛ばしたいときは、リポジトリの Variables に VERSION_CODE_OFFSET を設定する。
+      - name: Decide version code
+        run: echo "ANDROID_VERSION_CODE=$(( ${{ github.run_number }} + ${{ vars.VERSION_CODE_OFFSET || 0 }} ))" >> "$GITHUB_ENV"
+
+      # パスワードは記号を含んでも壊れないよう、環境変数として渡す
+      - name: Set up upload keystore (if registered)
+        if: env.KEYSTORE_BASE64 != ''
+        env:
+          KS_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KS_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          echo "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$RUNNER_TEMP/upload-keystore.jks"
+          if [ -z "$KS_PASSWORD" ] || [ -z "$KS_ALIAS" ]; then
+            echo "::error::ANDROID_KEYSTORE_PASSWORD と ANDROID_KEY_ALIAS の Secrets も登録してください。"
+            exit 1
+          fi
+          # 鍵のパスワードを別にしていない場合は、キーストアのパスワードと同じものを使う
+          {
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/upload-keystore.jks"
+            echo "ANDROID_KEYSTORE_PASSWORD=$KS_PASSWORD"
+            echo "ANDROID_KEY_ALIAS=$KS_ALIAS"
+            echo "ANDROID_KEY_PASSWORD=${KS_KEY_PASSWORD:-$KS_PASSWORD}"
+            echo "SIGNING=upload"
+          } >> "$GITHUB_ENV"
+
+      - name: Warn when using the debug key
+        if: env.KEYSTORE_BASE64 == ''
+        run: |
+          echo "SIGNING=debug" >> "$GITHUB_ENV"
+          echo "::warning::署名鍵が未登録のため、テスト用のデバッグ鍵で署名します。この AAB は Google Play にアップロードできません（README の「Android の署名鍵の登録」を参照）。"
+
+      # android フォルダは毎回 app.json から自動生成する（手で編集しない）
+      - name: Generate native Android project
+        run: npx expo prebuild --platform android --no-install
+        env:
+          CI: 1
+
+      # Google Play 用（AAB）と実機確認用（APK）をまとめてビルド
+      # x86_64 は Chromebook など向け。Google Play は端末ごとに必要な分だけ配信する
+      - name: Build AAB and APK
+        working-directory: android
+        run: ./gradlew bundleRelease assembleRelease --no-daemon -PreactNativeArchitectures=armeabi-v7a,arm64-v8a,x86_64
+
+      - name: Rename outputs
+        id: out
+        run: |
+          VERSION=$(node -p "require('./app.json').expo.version")
+          BASE="pasharin-v${VERSION}-${ANDROID_VERSION_CODE}-${SIGNING}"
+          mkdir -p outputs
+          cp android/app/build/outputs/bundle/release/app-release.aab "outputs/${BASE}.aab"
+          cp android/app/build/outputs/apk/release/app-release.apk "outputs/${BASE}.apk"
+          ls -lh outputs
+          echo "base=${BASE}" >> "$GITHUB_OUTPUT"
+          {
+            echo "### できたファイル（Android）"
+            echo "- AAB（Google Play 用）：\`${BASE}.aab\`"
+            echo "- APK（実機確認用）：\`${BASE}.apk\`"
+            echo "- バージョン：${VERSION}（通し番号 ${ANDROID_VERSION_CODE}）"
+            if [ "$SIGNING" = "debug" ]; then echo "- ?? デバッグ鍵で署名しています。AAB は Google Play に出せません。"; else echo "- ? アップロード鍵で署名しています。"; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pasharin-aab-${{ steps.out.outputs.base }}
+          path: outputs/*.aab
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pasharin-apk-${{ steps.out.outputs.base }}
+          path: outputs/*.apk
+          retention-days: 30
+
+      # 同じタグで iPhone 版のワークフローも動くので、Release が無ければ作り、あれば添付だけする
+      - name: Attach to GitHub Release (tag only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes || true
+          gh release upload "$GITHUB_REF_NAME" outputs/*.aab outputs/*.apk --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
