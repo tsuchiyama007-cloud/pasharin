@@ -113,7 +113,7 @@ jobs:
             echo "- AAB（Google Play 用）：\`${BASE}.aab\`"
             echo "- APK（実機確認用）：\`${BASE}.apk\`"
             echo "- バージョン：${VERSION}（通し番号 ${ANDROID_VERSION_CODE}）"
-            if [ "$SIGNING" = "debug" ]; then echo "- ?? デバッグ鍵で署名しています。AAB は Google Play に出せません。"; else echo "- ? アップロード鍵で署名しています。"; fi
+            if [ "$SIGNING" = "debug" ]; then echo "- ⚠️ デバッグ鍵で署名しています。AAB は Google Play に出せません。"; else echo "- ✅ アップロード鍵で署名しています。"; fi
           } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
