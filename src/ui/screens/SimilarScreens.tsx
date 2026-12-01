@@ -63,7 +63,6 @@ export function SimilarGroupsScreen() {
           }
           ListEmptyComponent={
             <EmptyState
-              emoji="🧩"
               title="似ている写真はまだありません"
               message="品質チェックが終わると、連写や似ている写真をここにまとめます。"
             />

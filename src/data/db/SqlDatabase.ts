@@ -275,6 +275,16 @@ export class SqlDatabase implements AppDatabase {
     await this.db.runAsync('UPDATE photos SET is_favorite = ? WHERE id = ?', [isFavorite ? 1 : 0, id]);
   }
 
+  async setFavorites(ids: number[], isFavorite: boolean): Promise<void> {
+    if (!ids.length) return;
+    await this.db.withTransactionAsync(async () => {
+      for (let i = 0; i < ids.length; i += 500) {
+        const chunk = ids.slice(i, i + 500);
+        await this.db.runAsync(`UPDATE photos SET is_favorite = ? WHERE id IN (${placeholders(chunk.length)})`, [isFavorite ? 1 : 0, ...chunk]);
+      }
+    });
+  }
+
   // ── 品質チェック ──
 
   async getPhotosNeedingAnalysis(modelVersion: string, limit: number): Promise<PhotoRecord[]> {
@@ -503,6 +513,47 @@ export class SqlDatabase implements AppDatabase {
       await this.db.runAsync('DELETE FROM album_photos WHERE album_id = ? AND photo_id = ?', [albumId, photoId]);
     }
     await this.db.runAsync('UPDATE albums SET updated_at = ? WHERE id = ?', [now, albumId]);
+  }
+
+  async addPhotosToAlbum(albumId: number, photoIds: number[], now: number): Promise<number> {
+    let added = 0;
+    if (!photoIds.length) return 0;
+    await this.db.withTransactionAsync(async () => {
+      const exists = await this.db.getFirstAsync<{ id: number }>('SELECT id FROM albums WHERE id = ?', [albumId]);
+      if (!exists) return;
+      let order = (await this.db.getFirstAsync<{ m: number }>('SELECT COALESCE(MAX(sort_order), 0) AS m FROM album_photos WHERE album_id = ?', [albumId]))?.m ?? 0;
+      for (const photoId of photoIds) {
+        const r = await this.db.runAsync(
+          'INSERT OR IGNORE INTO album_photos (album_id, photo_id, sort_order, added_at) SELECT ?, id, ?, ? FROM photos WHERE id = ?',
+          [albumId, order + 1, now, photoId],
+        );
+        if (r.changes > 0) {
+          added++;
+          order++;
+        }
+      }
+      await this.db.runAsync('UPDATE albums SET updated_at = ? WHERE id = ?', [now, albumId]);
+    });
+    return added;
+  }
+
+  async removePhotosFromAlbum(albumId: number, photoIds: number[], now: number): Promise<number> {
+    let removed = 0;
+    if (!photoIds.length) return 0;
+    await this.db.withTransactionAsync(async () => {
+      for (let i = 0; i < photoIds.length; i += 500) {
+        const chunk = photoIds.slice(i, i + 500);
+        const r = await this.db.runAsync(`DELETE FROM album_photos WHERE album_id = ? AND photo_id IN (${placeholders(chunk.length)})`, [albumId, ...chunk]);
+        removed += r.changes;
+      }
+      await this.db.runAsync('UPDATE albums SET updated_at = ? WHERE id = ?', [now, albumId]);
+    });
+    return removed;
+  }
+
+  async getAlbumPhotoIds(albumId: number): Promise<number[]> {
+    const rows = await this.db.getAllAsync<{ photo_id: number }>('SELECT photo_id FROM album_photos WHERE album_id = ? ORDER BY photo_id', [albumId]);
+    return rows.map((r) => r.photo_id);
   }
 
   // ── 子ども ──

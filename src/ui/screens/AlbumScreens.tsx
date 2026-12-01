@@ -9,6 +9,9 @@ import { Button, Card, EmptyState, SectionTitle } from '../components/basics';
 import { ConfirmDialog, ScreenHeader } from '../components/frame';
 import { ChildSheet, TextPromptSheet } from '../components/modals';
 import { PhotoGrid, PhotoThumb, useChildren } from '../components/PhotoGrid';
+import { AddToAlbumBar, SelectToggle, SelectionBar, usePhotoSelection } from '../components/selection';
+import type { GroupUnit } from '../../domain/dateGrouping';
+import { Chip } from '../components/basics';
 import { useNav } from '../navigation';
 import { MIN_TOUCH, colors, font, radius, space } from '../theme';
 
@@ -150,15 +153,18 @@ export function AlbumsScreen() {
 
 export function FavoritesScreen() {
   const nav = useNav();
+  const selection = usePhotoSelection();
   return (
     <View style={{ flex: 1 }}>
-      <ScreenHeader title="お気に入り" subtitle="写真を開いて ☆ を押すと追加できます" onBack={() => nav.back()} />
+      <ScreenHeader title="お気に入り" subtitle="写真を開いて ☆ を押すと追加できます" onBack={() => nav.back()} right={<SelectToggle selection={selection} />} />
       <PhotoGrid
         testID="favorites-grid"
         filter={{ kind: 'favorites' }}
+        selection={selection}
         unit="month"
-        empty={<EmptyState emoji="⭐" title="お気に入りはまだありません" message="写真を開いて「お気に入りに追加」を押すと、ここに集まります。" />}
+        empty={<EmptyState title="お気に入りはまだありません" message="写真を開いて「お気に入りに追加」を押すと、ここに集まります。" />}
       />
+      <SelectionBar selection={selection} />
     </View>
   );
 }
@@ -170,6 +176,7 @@ export function AlbumDetailScreen({ albumId }: { albumId: number }) {
   const album = albums?.find((a) => a.id === albumId);
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const selection = usePhotoSelection();
 
   if (albums && !album) {
     return (
@@ -181,19 +188,27 @@ export function AlbumDetailScreen({ albumId }: { albumId: number }) {
   }
   return (
     <View style={{ flex: 1 }}>
-      <ScreenHeader title={album?.title ?? 'アルバム'} subtitle={album ? `${album.count}枚` : undefined} onBack={() => nav.back()} />
+      <ScreenHeader
+        title={album?.title ?? 'アルバム'}
+        subtitle={album ? `${album.count}枚` : undefined}
+        onBack={() => nav.back()}
+        right={<SelectToggle selection={selection} />}
+      />
       <PhotoGrid
         testID="album-grid"
         filter={{ kind: 'album', albumId }}
         unit="month"
+        selection={selection}
         header={
           <View style={styles.toolbar}>
+            <Button label="＋ 写真を追加" onPress={() => nav.push({ name: 'albumAdd', albumId })} style={styles.toolButton} testID="album-add-photos" />
             <Button label="名前を変更" kind="secondary" onPress={() => setRenaming(true)} style={styles.toolButton} testID="album-rename" />
             <Button label="アルバムを削除" kind="danger" onPress={() => setDeleting(true)} style={styles.toolButton} testID="album-delete" />
           </View>
         }
-        empty={<EmptyState emoji="📒" title="まだ写真がありません" message="写真を開いて「アルバムに追加」を押すと、ここに入ります。" />}
+        empty={<EmptyState title="まだ写真がありません" message="「＋ 写真を追加」で、まとめて選んで入れられます。" />}
       />
+      <SelectionBar selection={selection} albumId={albumId} />
       <TextPromptSheet
         visible={renaming}
         title="アルバムの名前を変更"
@@ -232,22 +247,25 @@ export function ChildDetailScreen({ childId }: { childId: number }) {
   const child: ChildSummary | undefined = children.find((c) => c.id === childId);
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const selection = usePhotoSelection();
   const sub = child?.birthday ? `${formatBirthday(child.birthday)}生まれ・${child.count}枚` : child ? `${child.count}枚` : undefined;
 
   return (
     <View style={{ flex: 1 }}>
-      <ScreenHeader title={child?.displayName ?? '子ども'} subtitle={sub} onBack={() => nav.back()} />
+      <ScreenHeader title={child?.displayName ?? '子ども'} subtitle={sub} onBack={() => nav.back()} right={<SelectToggle selection={selection} />} />
       <PhotoGrid
         testID="child-grid"
         filter={{ kind: 'child', childId }}
+        selection={selection}
         unit="month"
         header={
           <View style={styles.toolbar}>
             <Button label="情報を変更" kind="secondary" onPress={() => setEditing(true)} style={styles.toolButton} testID="child-edit" />
           </View>
         }
-        empty={<EmptyState emoji="🧒" title="まだ写真がありません" message="写真を開いて「写っている子ども」で名前を選ぶと、ここに集まります。" />}
+        empty={<EmptyState title="まだ写真がありません" message="写真を開いて「写っている子ども」で名前を選ぶと、ここに集まります。" />}
       />
+      <SelectionBar selection={selection} />
       <ChildSheet
         visible={editing}
         child={child ?? null}
@@ -272,6 +290,59 @@ export function ChildDetailScreen({ childId }: { childId: number }) {
         onConfirm={async () => {
           setDeleting(false);
           await app.services?.db.deleteChild(childId);
+          app.notifyDataChanged();
+          nav.back();
+        }}
+      />
+    </View>
+  );
+}
+
+const UNITS: { unit: GroupUnit; label: string }[] = [
+  { unit: 'day', label: '日' },
+  { unit: 'month', label: '月' },
+];
+
+/** アルバムに写真をまとめて追加する画面（すべての写真から選ぶ。入っている写真は「追加済み」） */
+export function AlbumAddScreen({ albumId }: { albumId: number }) {
+  const app = useApp();
+  const nav = useNav();
+  const albums = useAlbums();
+  const album = albums?.find((a) => a.id === albumId);
+  const [inAlbum, setInAlbum] = useState<Set<number> | null>(null);
+  const [unit, setUnit] = useState<GroupUnit>('day');
+  useEffect(() => {
+    app.services?.db.getAlbumPhotoIds(albumId).then((ids) => setInAlbum(new Set(ids)), () => setInAlbum(new Set()));
+  }, [app.services, albumId]);
+  const selection = usePhotoSelection({ alwaysOn: true, disabled: inAlbum ?? undefined, disabledLabel: '追加済み' });
+
+  return (
+    <View style={{ flex: 1 }}>
+      <ScreenHeader
+        title={album ? `「${album.title}」に追加` : '写真を追加'}
+        subtitle="追加したい写真をタップ（見出しの「すべて選択」でまとめて）"
+        onBack={() => nav.back()}
+        right={
+          <View style={{ flexDirection: 'row', gap: space.xs }}>
+            {UNITS.map((u) => (
+              <Chip key={u.unit} label={u.label} selected={unit === u.unit} onPress={() => setUnit(u.unit)} />
+            ))}
+          </View>
+        }
+      />
+      {inAlbum ? (
+        <PhotoGrid
+          testID="album-add-grid"
+          filter={{ kind: 'all' }}
+          unit={unit}
+          selection={selection}
+          empty={<EmptyState title="写真がありません" />}
+        />
+      ) : null}
+      <AddToAlbumBar
+        selection={selection}
+        onAdd={async (ids) => {
+          await app.services?.db.addPhotosToAlbum(albumId, ids, Date.now());
           app.notifyDataChanged();
           nav.back();
         }}

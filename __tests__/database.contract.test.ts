@@ -208,6 +208,29 @@ describe.each(implementations)('%s', (_name, open) => {
     expect(await db.countPhotos({ kind: 'all' })).toBe(3);
   });
 
+  test('アルバムにまとめて追加・まとめて外す。まとめてお気に入り', async () => {
+    const photos = Array.from({ length: 5 }, () => libPhoto());
+    await db.upsertLibraryPhotos('ios', photos, 1, 1);
+    const ids = await Promise.all(photos.map(async (p) => (await db.getPhotoByAssetId(p.assetId))!.id));
+    const albumId = await db.createAlbum('運動会', 1);
+    await db.setPhotoInAlbum(albumId, ids[0], true, 2);
+
+    expect(await db.addPhotosToAlbum(albumId, [ids[0], ids[1], ids[2], 99999], 3)).toBe(2); // 入っていた写真・存在しない写真は数えない
+    expect(await db.getAlbumPhotoIds(albumId)).toEqual([ids[0], ids[1], ids[2]].sort((a, b) => a - b));
+    expect(await db.countPhotos({ kind: 'album', albumId })).toBe(3);
+    expect(await db.addPhotosToAlbum(albumId, [], 4)).toBe(0);
+    expect(await db.addPhotosToAlbum(424242, [ids[3]], 4)).toBe(0); // ないアルバム
+
+    expect(await db.removePhotosFromAlbum(albumId, [ids[1], ids[4]], 5)).toBe(1);
+    expect(await db.getAlbumPhotoIds(albumId)).toEqual([ids[0], ids[2]].sort((a, b) => a - b));
+    expect(await db.countPhotos({ kind: 'all' })).toBe(5);
+
+    await db.setFavorites([ids[1], ids[3], 99999], true);
+    expect(await db.countPhotos({ kind: 'favorites' })).toBe(2);
+    await db.setFavorites([ids[1]], false);
+    expect((await db.listPhotos({ filter: { kind: 'favorites' }, limit: 10, offset: 0 })).map((p) => p.id)).toEqual([ids[3]]);
+  });
+
   test('子ども：登録・更新・写真への紐づけ・絞り込み・削除（写真は消えない）', async () => {
     const photos = [libPhoto(), libPhoto()];
     await db.upsertLibraryPhotos('android', photos, 1, 1);

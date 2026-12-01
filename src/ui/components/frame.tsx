@@ -4,6 +4,7 @@ import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useNav, type TabName } from '../navigation';
+import { Icon, type IconName } from './icons';
 import { MIN_TOUCH, colors, font, radius, space } from '../theme';
 import { Button } from './basics';
 
@@ -13,7 +14,7 @@ export function ScreenHeader({ title, subtitle, right, onBack }: { title: string
     <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
       {onBack ? (
         <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel="戻る" style={styles.back} hitSlop={8}>
-          <Text style={styles.backText}>‹</Text>
+          <Icon name="back" size={26} color={colors.text} />
         </Pressable>
       ) : null}
       <View style={{ flex: 1 }}>
@@ -27,12 +28,12 @@ export function ScreenHeader({ title, subtitle, right, onBack }: { title: string
   );
 }
 
-const TABS: { name: TabName; label: string; icon: string }[] = [
-  { name: 'home', label: 'ホーム', icon: '🏠' },
-  { name: 'photos', label: '写真', icon: '🖼️' },
-  { name: 'albums', label: 'アルバム', icon: '📒' },
-  { name: 'organize', label: '整理', icon: '✨' },
-  { name: 'settings', label: '設定', icon: '⚙️' },
+const TABS: { name: TabName; label: string; icon: IconName }[] = [
+  { name: 'home', label: 'ホーム', icon: 'home' },
+  { name: 'photos', label: '写真', icon: 'photos' },
+  { name: 'albums', label: 'アルバム', icon: 'album' },
+  { name: 'organize', label: '整理', icon: 'sparkle' },
+  { name: 'settings', label: '設定', icon: 'settings' },
 ];
 
 export function TabBar() {
@@ -52,9 +53,9 @@ export function TabBar() {
             onPress={() => nav.setTab(t.name)}
             style={styles.tab}
           >
-            <Text style={[styles.tabIcon, !selected && { opacity: 0.55 }]} accessible={false}>
-              {t.icon}
-            </Text>
+            <View style={[styles.tabPill, selected && styles.tabPillOn]}>
+              <Icon name={t.icon} size={22} color={selected ? colors.primaryDark : colors.textSub} filled={selected} />
+            </View>
             <Text style={[styles.tabLabel, selected && { color: colors.primaryDark }]}>{t.label}</Text>
           </Pressable>
         );
@@ -101,18 +102,24 @@ const styles = StyleSheet.create({
     gap: space.sm,
   },
   back: { width: MIN_TOUCH, height: MIN_TOUCH, alignItems: 'center', justifyContent: 'center', marginLeft: -space.sm },
-  backText: { fontSize: 34, lineHeight: 38, color: colors.text },
+
   title: { fontSize: font.xl, fontWeight: '800', color: colors.text },
   subtitle: { fontSize: font.xs, color: colors.textSub, marginTop: 2 },
   tabBar: {
     flexDirection: 'row',
     backgroundColor: colors.surface,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
-    paddingTop: space.xs,
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    paddingTop: space.sm,
+    shadowColor: '#7A4A35',
+    shadowOpacity: 0.08,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: -2 },
+    elevation: 8,
   },
   tab: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: MIN_TOUCH + 6 },
-  tabIcon: { fontSize: 20 },
+  tabPill: { width: 52, height: 30, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
+  tabPillOn: { backgroundColor: colors.primarySoft },
   tabLabel: { fontSize: 11, fontWeight: '700', color: colors.textSub, marginTop: 2 },
   overlay: { flex: 1, backgroundColor: colors.overlay, alignItems: 'center', justifyContent: 'center', padding: space.xl },
   dialog: { backgroundColor: colors.surface, borderRadius: radius.lg, padding: space.xl, width: '100%', maxWidth: 420 },

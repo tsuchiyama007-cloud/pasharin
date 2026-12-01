@@ -8,6 +8,7 @@ import { useApp } from '../../state/AppContext';
 import { Button, Chip, EmptyState } from '../components/basics';
 import { ScreenHeader } from '../components/frame';
 import { PhotoGrid, useChildren } from '../components/PhotoGrid';
+import { SelectToggle, SelectionBar, usePhotoSelection } from '../components/selection';
 import { useNav } from '../navigation';
 import { MIN_TOUCH, colors, font, radius, space } from '../theme';
 
@@ -34,6 +35,7 @@ export function SearchScreen() {
   const [albumId, setAlbumId] = useState<number | null>(null);
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [label, setLabel] = useState<QualityLabel | null>(null);
+  const selection = usePhotoSelection();
 
   useEffect(() => {
     const db = app.services?.db;
@@ -117,14 +119,16 @@ export function SearchScreen() {
 
   return (
     <View style={{ flex: 1 }}>
-      <ScreenHeader title="検索" onBack={() => nav.back()} />
+      <ScreenHeader title="検索" onBack={() => nav.back()} right={<SelectToggle selection={selection} />} />
       <PhotoGrid
         testID="search-grid"
         filter={{ kind: 'search', criteria }}
         unit="month"
         header={form}
-        empty={<EmptyState emoji="🔍" title="条件に合う写真はありません" message="条件を減らしてみてください。" />}
+        selection={selection}
+        empty={<EmptyState title="条件に合う写真はありません" message="条件を減らしてみてください。" />}
       />
+      <SelectionBar selection={selection} />
     </View>
   );
 }

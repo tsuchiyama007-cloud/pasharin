@@ -6,11 +6,12 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
-    "backgroundColor": "#FFF8F1",
+    "backgroundColor": "#FFF7F2",
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#FFF8F1"
+      "backgroundColor": "#FFF7F2",
+      "imageWidth": 200
     },
     "ios": {
       "bundleIdentifier": "com.pasharin.app",
@@ -22,7 +23,7 @@
     "android": {
       "package": "com.pasharin.app",
       "adaptiveIcon": {
-        "backgroundColor": "#E8695C",
+        "backgroundColor": "#FFE2D6",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -43,7 +44,7 @@
       "shortName": "ぱしゃりん",
       "lang": "ja",
       "themeColor": "#E8695C",
-      "backgroundColor": "#FFF8F1"
+      "backgroundColor": "#FFF7F2"
     },
     "plugins": [
       [

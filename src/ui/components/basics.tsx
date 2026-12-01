@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { MIN_TOUCH, colors, font, radius, shadow, space } from '../theme';
+import { Mascot } from './Mascot';
 
 type ButtonKind = 'primary' | 'secondary' | 'ghost' | 'danger';
 
@@ -31,6 +32,7 @@ export function Button(props: {
         styles.button,
         { backgroundColor: k.bg, borderColor: k.border },
         pressed && { opacity: 0.75 },
+        kind === 'primary' && !disabled && styles.primaryShadow,
         (disabled || loading) && { opacity: 0.45 },
         style,
       ]}
@@ -54,9 +56,12 @@ export function Card({ children, style }: { children: ReactNode; style?: StylePr
 export function SectionTitle({ children, right }: { children: string; right?: ReactNode }) {
   return (
     <View style={styles.sectionRow}>
-      <Text style={styles.sectionTitle} accessibilityRole="header">
-        {children}
-      </Text>
+      <View style={styles.sectionLeft}>
+        <View style={styles.sectionDot} />
+        <Text style={styles.sectionTitle} accessibilityRole="header">
+          {children}
+        </Text>
+      </View>
       {right}
     </View>
   );
@@ -81,12 +86,17 @@ export function Notice({ tone = 'info', children, action }: { tone?: 'info' | 'w
   );
 }
 
-export function EmptyState({ emoji, title, message, action }: { emoji: string; title: string; message?: string; action?: ReactNode }) {
+/** 空のときの表示。emoji を省くとマスコットを出す */
+export function EmptyState({ emoji, title, message, action }: { emoji?: string; title: string; message?: string; action?: ReactNode }) {
   return (
     <View style={styles.empty}>
-      <Text style={styles.emptyEmoji} accessible={false}>
-        {emoji}
-      </Text>
+      {emoji ? (
+        <Text style={styles.emptyEmoji} accessible={false}>
+          {emoji}
+        </Text>
+      ) : (
+        <Mascot size={110} style={{ marginBottom: space.md }} />
+      )}
       <Text style={styles.emptyTitle}>{title}</Text>
       {message ? <Text style={styles.emptyMessage}>{message}</Text> : null}
       {action ? <View style={{ marginTop: space.lg, alignSelf: 'stretch' }}>{action}</View> : null}
@@ -126,7 +136,10 @@ export const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   buttonText: { fontSize: font.md, fontWeight: '700' },
-  card: { backgroundColor: colors.surface, borderRadius: radius.lg, padding: space.lg, ...shadow },
+  card: { backgroundColor: colors.surface, borderRadius: radius.lg, padding: space.lg, borderWidth: 1, borderColor: colors.border, ...shadow },
+  primaryShadow: { shadowColor: colors.primaryDark, shadowOpacity: 0.25, shadowRadius: 8, shadowOffset: { width: 0, height: 4 }, elevation: 3 },
+  sectionLeft: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexShrink: 1 },
+  sectionDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.primary, borderWidth: 2, borderColor: colors.primarySoft },
   sectionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.sm },
   sectionTitle: { fontSize: font.lg, fontWeight: '800', color: colors.text },
   progressTrack: { height: 10, borderRadius: radius.pill, backgroundColor: colors.placeholder, overflow: 'hidden' },

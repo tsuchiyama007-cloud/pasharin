@@ -58,6 +58,8 @@ export interface AppDatabase {
   getPhoto(id: number): Promise<PhotoRecord | null>;
   getPhotoByAssetId(assetId: string): Promise<PhotoRecord | null>;
   setFavorite(id: number, isFavorite: boolean): Promise<void>;
+  /** まとめてお気に入りに入れる・外す */
+  setFavorites(ids: number[], isFavorite: boolean): Promise<void>;
 
   // ── 品質チェック ──
   /** まだ今の版で解析していない画像（新しい順）。写真が編集されていたら解析し直す対象になる */
@@ -87,6 +89,12 @@ export interface AppDatabase {
   deleteAlbum(id: number): Promise<void>;
   getAlbumIdsForPhoto(photoId: number): Promise<number[]>;
   setPhotoInAlbum(albumId: number, photoId: number, inAlbum: boolean, now: number): Promise<void>;
+  /** まとめて追加する（すでに入っている写真はそのまま）。新しく入った枚数を返す */
+  addPhotosToAlbum(albumId: number, photoIds: number[], now: number): Promise<number>;
+  /** まとめて外す（写真は消えない）。外した枚数を返す */
+  removePhotosFromAlbum(albumId: number, photoIds: number[], now: number): Promise<number>;
+  /** アルバムに入っている写真の番号（参照不可の写真も含む） */
+  getAlbumPhotoIds(albumId: number): Promise<number[]>;
 
   // ── 子ども ──
   listChildren(): Promise<ChildSummary[]>;

@@ -7,7 +7,7 @@ import { AppProvider, useApp } from './state/AppContext';
 import { Button, EmptyState, Loading } from './ui/components/basics';
 import { TabBar } from './ui/components/frame';
 import { NavigationProvider, useNav } from './ui/navigation';
-import { AlbumDetailScreen, AlbumsScreen, ChildDetailScreen, FavoritesScreen } from './ui/screens/AlbumScreens';
+import { AlbumAddScreen, AlbumDetailScreen, AlbumsScreen, ChildDetailScreen, FavoritesScreen } from './ui/screens/AlbumScreens';
 import { FilteredPhotosScreen, HomeScreen, OrganizeScreen, PhotosScreen } from './ui/screens/MainScreens';
 import { PhotoDetailScreen } from './ui/screens/PhotoDetailScreen';
 import { SearchScreen } from './ui/screens/SearchScreen';
@@ -23,6 +23,7 @@ function Main() {
   if (top?.name === 'filtered') return <FilteredPhotosScreen filter={top.filter} title={top.title} />;
   if (top?.name === 'favorites') return <FavoritesScreen />;
   if (top?.name === 'album') return <AlbumDetailScreen albumId={top.albumId} />;
+  if (top?.name === 'albumAdd') return <AlbumAddScreen albumId={top.albumId} />;
   if (top?.name === 'child') return <ChildDetailScreen childId={top.childId} />;
   if (top?.name === 'groups') return <SimilarGroupsScreen />;
   if (top?.name === 'group') return <GroupDetailScreen groupId={top.groupId} />;

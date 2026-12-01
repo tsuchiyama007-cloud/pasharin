@@ -8,7 +8,7 @@
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#FFF8F1",
+  "background_color": "#FFF7F2",
   "theme_color": "#E8695C",
   "categories": ["photo", "lifestyle"],
   "icons": [

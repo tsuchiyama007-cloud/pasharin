@@ -2,6 +2,7 @@
  * Claude のアーティファクト（claude.ai 上の動作確認ページ）用に、ブラウザ版を artifact/ に書き出す。
  * GitHub Pages 用（build-pwa.js）との違い：
  * - アーティファクトでは「_」で始まるフォルダ名が使えないので、JavaScript を js/app.js に置く
+ * - 画像（マスコットなど）は assets/ に置き、相対パスで読む
  * - Service Worker・manifest は使えないので入れない（ホーム画面への追加・オフライン起動は GitHub Pages 版で確認する）
  * 使い方：npm run build:artifact
  */
@@ -22,7 +23,10 @@ execSync('npx expo export --platform web', { cwd: root, stdio: 'inherit', env })
 const jsDir = path.join(dist, '_expo', 'static', 'js', 'web');
 const bundle = fs.readdirSync(jsDir).find((f) => f.startsWith('index-') && f.endsWith('.js'));
 fs.mkdirSync(path.join(out, 'js'), { recursive: true });
-fs.copyFileSync(path.join(jsDir, bundle), path.join(out, 'js', 'app.js'));
+// 画像など（マスコット）を相対パスで読むようにする（アーティファクトは公開先のパスが決まっていないため）
+const js = fs.readFileSync(path.join(jsDir, bundle), 'utf8').replace(/"\/assets\//g, '"assets/');
+fs.writeFileSync(path.join(out, 'js', 'app.js'), js);
+if (fs.existsSync(path.join(dist, 'assets'))) fs.cpSync(path.join(dist, 'assets'), path.join(out, 'assets'), { recursive: true });
 fs.cpSync(path.join(root, 'public', 'demo'), path.join(out, 'demo'), { recursive: true });
 
 let html = fs.readFileSync(path.join(dist, 'index.html'), 'utf8');

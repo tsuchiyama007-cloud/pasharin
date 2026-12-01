@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useApp } from '../../state/AppContext';
 import { Button, Card, Notice } from '../components/basics';
+import { Mascot, Sparkle } from '../components/Mascot';
 import { colors, font, radius, space } from '../theme';
 
 const PROMISES = [
@@ -17,9 +18,13 @@ function Logo() {
   return (
     <View style={styles.logoWrap}>
       <View style={styles.logo}>
-        <Text style={styles.logoIcon} accessible={false}>
-          📷
-        </Text>
+        <Mascot size={132} />
+        <View style={[styles.sparkle, { top: 6, right: 4 }]}>
+          <Sparkle size={22} />
+        </View>
+        <View style={[styles.sparkle, { bottom: 18, left: 0 }]}>
+          <Sparkle size={14} color={colors.primary} />
+        </View>
       </View>
       <Text style={styles.appName}>ぱしゃりん</Text>
       <Text style={styles.tagline}>子どもの写真を、見返しやすく。</Text>
@@ -114,20 +119,28 @@ const styles = StyleSheet.create({
   page: { padding: space.xl, maxWidth: 560, width: '100%', alignSelf: 'center', gap: space.md },
   logoWrap: { alignItems: 'center' },
   logo: {
-    width: 88,
-    height: 88,
-    borderRadius: 28,
-    backgroundColor: colors.primary,
+    width: 168,
+    height: 168,
+    borderRadius: 84,
+    backgroundColor: colors.surfaceAlt,
     alignItems: 'center',
     justifyContent: 'center',
-    transform: [{ rotate: '-6deg' }],
   },
-  logoIcon: { fontSize: 44 },
+  sparkle: { position: 'absolute' },
   appName: { fontSize: 32, fontWeight: '900', color: colors.primaryDark, marginTop: space.md, letterSpacing: 2 },
   tagline: { fontSize: font.md, color: colors.textSub, marginTop: space.xs },
   lead: { fontSize: font.md, color: colors.text, lineHeight: 24, textAlign: 'center', marginTop: space.lg },
   promise: { flexDirection: 'row', gap: space.md, alignItems: 'flex-start', borderRadius: radius.md },
-  promiseIcon: { fontSize: 26 },
+  promiseIcon: {
+    fontSize: 22,
+    width: 44,
+    height: 44,
+    lineHeight: 44,
+    textAlign: 'center',
+    borderRadius: 22,
+    backgroundColor: colors.surfaceAlt,
+    overflow: 'hidden',
+  },
   promiseTitle: { fontSize: font.md, fontWeight: '800', color: colors.text },
   promiseText: { fontSize: font.sm, color: colors.textSub, lineHeight: 20, marginTop: 2 },
   cardTitle: { fontSize: font.lg, fontWeight: '800', color: colors.text, marginBottom: space.sm },

@@ -224,6 +224,18 @@ export class MemoryDatabase implements AppDatabase {
     this.onChange();
   }
 
+  async setFavorites(ids: number[], isFavorite: boolean): Promise<void> {
+    let n = 0;
+    for (const id of ids) {
+      const p = this.photos.get(id);
+      if (p) {
+        p.isFavorite = isFavorite;
+        n++;
+      }
+    }
+    if (n) this.onChange();
+  }
+
   // ── 品質チェック ──
 
   async getPhotosNeedingAnalysis(modelVersion: string, limit: number): Promise<PhotoRecord[]> {
@@ -414,6 +426,38 @@ export class MemoryDatabase implements AppDatabase {
     this.setLink(this.albumPhotos, albumId, photoId, inAlbum, now);
     this.albums.set(albumId, { ...a, updatedAt: now });
     this.onChange();
+  }
+
+  async addPhotosToAlbum(albumId: number, photoIds: number[], now: number): Promise<number> {
+    const a = this.albums.get(albumId);
+    if (!a) return 0;
+    if (!this.albumPhotos.has(albumId)) this.albumPhotos.set(albumId, new Map());
+    const m = this.albumPhotos.get(albumId)!;
+    let added = 0;
+    for (const id of photoIds) {
+      if (this.photos.has(id) && !m.has(id)) {
+        m.set(id, now);
+        added++;
+      }
+    }
+    this.albums.set(albumId, { ...a, updatedAt: now });
+    this.onChange();
+    return added;
+  }
+
+  async removePhotosFromAlbum(albumId: number, photoIds: number[], now: number): Promise<number> {
+    const a = this.albums.get(albumId);
+    const m = this.albumPhotos.get(albumId);
+    if (!a || !m) return 0;
+    let removed = 0;
+    for (const id of photoIds) if (m.delete(id)) removed++;
+    this.albums.set(albumId, { ...a, updatedAt: now });
+    this.onChange();
+    return removed;
+  }
+
+  async getAlbumPhotoIds(albumId: number): Promise<number[]> {
+    return [...(this.albumPhotos.get(albumId)?.keys() ?? [])].sort((x, y) => x - y);
   }
 
   // ── 子ども ──

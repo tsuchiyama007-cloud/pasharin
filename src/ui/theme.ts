@@ -1,8 +1,8 @@
 /** 色・大きさの決まり。画面ごとに色を直接書かず、ここから使う */
 export const colors = {
-  background: '#FFF8F1',
+  background: '#FFF7F2',
   surface: '#FFFFFF',
-  surfaceAlt: '#FFEFE3',
+  surfaceAlt: '#FFE6DC',
   primary: '#E8695C',
   primaryDark: '#C9503F',
   primarySoft: '#FBD9D2',
@@ -11,12 +11,12 @@ export const colors = {
   star: '#F2B33D',
   text: '#3B302C',
   textSub: '#7A6A63',
-  border: '#EEDFD4',
+  border: '#F1DED5',
   warning: '#B7791F',
   warningSoft: '#FFF1D6',
   danger: '#C2413A',
   dangerSoft: '#FCE3E1',
-  placeholder: '#F1E6DD',
+  placeholder: '#F6E8E1',
   overlay: 'rgba(43, 30, 25, 0.45)',
 } as const;
 

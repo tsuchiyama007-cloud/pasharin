@@ -14,6 +14,7 @@ export type Route =
   | { name: 'filtered'; filter: PhotoFilter; title: string }
   | { name: 'favorites' }
   | { name: 'album'; albumId: number }
+  | { name: 'albumAdd'; albumId: number }
   | { name: 'child'; childId: number }
   | { name: 'groups' }
   | { name: 'group'; groupId: number }

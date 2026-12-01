@@ -9,7 +9,11 @@ import type { PhotoFilter, PhotoRecord, QualityLabel } from '../../domain/types'
 import { useApp, useRunnerState } from '../../state/AppContext';
 import { Button, Card, Chip, EmptyState, Notice, ProgressBar, SectionTitle } from '../components/basics';
 import { ScreenHeader } from '../components/frame';
+import { Icon } from '../components/icons';
+import { Dots, Mascot, SoftWave, Sparkle } from '../components/Mascot';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PhotoGrid, PhotoThumb } from '../components/PhotoGrid';
+import { SelectToggle, SelectionBar, usePhotoSelection } from '../components/selection';
 import { useNav } from '../navigation';
 import { colors, font, radius, space } from '../theme';
 
@@ -106,7 +110,7 @@ export function HomeScreen() {
 
   return (
     <View style={{ flex: 1 }}>
-      <ScreenHeader title="ぱしゃりん" subtitle={app.syncing ? '写真を確認しています…' : '子どもの写真を、見返しやすく。'} />
+      <HomeHero subtitle={app.syncing ? '写真を確認しています…' : '子どもの写真を、見返しやすく。'} />
       <ScrollView contentContainerStyle={styles.page} testID="home">
         <LimitedAccessNotice />
 
@@ -163,6 +167,37 @@ export function HomeScreen() {
   );
 }
 
+function greeting(now = new Date()): string {
+  const h = now.getHours();
+  if (h >= 4 && h < 10) return 'おはようございます';
+  if (h >= 10 && h < 17) return 'こんにちは';
+  return 'こんばんは';
+}
+
+/** ホームの上の飾り（あいさつ・マスコット・水玉・波） */
+function HomeHero({ subtitle }: { subtitle: string }) {
+  const insets = useSafeAreaInsets();
+  return (
+    <View style={{ backgroundColor: colors.surfaceAlt }}>
+      <Dots />
+      <View style={[styles.hero, { paddingTop: insets.top + space.md }]}>
+        <View style={{ flex: 1 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+            <Text style={styles.heroHello}>{greeting()}</Text>
+            <Sparkle size={12} />
+          </View>
+          <Text style={styles.heroTitle} accessibilityRole="header">
+            ぱしゃりん
+          </Text>
+          <Text style={styles.heroSub}>{subtitle}</Text>
+        </View>
+        <Mascot size={92} />
+      </View>
+      <SoftWave />
+    </View>
+  );
+}
+
 function StatCard({ label, value, unit, onPress }: { label: string; value: number | undefined; unit: string; onPress: () => void }) {
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`${label} ${value ?? ''}${unit}`} style={({ pressed }) => [styles.stat, pressed && { opacity: 0.7 }]}>
@@ -185,12 +220,14 @@ export function PhotosScreen() {
   const app = useApp();
   const nav = useNav();
   const [unit, setUnit] = useState<GroupUnit>('day');
+  const selection = usePhotoSelection();
   return (
     <View style={{ flex: 1 }}>
       <ScreenHeader
         title="写真"
         right={
           <View style={{ flexDirection: 'row', gap: space.xs, alignItems: 'center' }}>
+            <SelectToggle selection={selection} />
             <Pressable
               testID="open-search"
               accessibilityRole="button"
@@ -199,9 +236,7 @@ export function PhotosScreen() {
               style={styles.searchButton}
               hitSlop={6}
             >
-              <Text style={{ fontSize: 18 }} accessible={false}>
-                🔍
-              </Text>
+              <Icon name="search" size={20} color={colors.text} />
             </Pressable>
             {UNITS.map((u) => (
               <Chip key={u.unit} label={u.label} selected={unit === u.unit} onPress={() => setUnit(u.unit)} />
@@ -213,6 +248,7 @@ export function PhotosScreen() {
         testID="photo-grid"
         filter={{ kind: 'all' }}
         unit={unit}
+        selection={selection}
         header={
           <View style={{ paddingTop: space.sm }}>
             <LimitedAccessNotice />
@@ -220,22 +256,24 @@ export function PhotosScreen() {
         }
         empty={
           <EmptyState
-            emoji="🖼️"
             title="写真がありません"
             message={app.permission === 'limited' ? '見せる写真を追加すると、ここに表示されます。' : 'カメラで写真を撮ると、ここに表示されます。'}
           />
         }
       />
+      <SelectionBar selection={selection} />
     </View>
   );
 }
 
 export function FilteredPhotosScreen({ filter, title }: { filter: PhotoFilter; title: string }) {
   const nav = useNav();
+  const selection = usePhotoSelection();
   return (
     <View style={{ flex: 1 }}>
-      <ScreenHeader title={title} subtitle="判定は目安です。写真は削除されません" onBack={() => nav.back()} />
-      <PhotoGrid testID="filtered-grid" filter={filter} unit="month" empty={<EmptyState emoji="🎉" title="当てはまる写真はありません" />} />
+      <ScreenHeader title={title} subtitle="判定は目安です。写真は削除されません" onBack={() => nav.back()} right={<SelectToggle selection={selection} />} />
+      <PhotoGrid testID="filtered-grid" filter={filter} unit="month" selection={selection} empty={<EmptyState title="当てはまる写真はありません" />} />
+      <SelectionBar selection={selection} />
     </View>
   );
 }
@@ -362,7 +400,17 @@ export function OrganizeScreen() {
 export const styles = StyleSheet.create({
   page: { padding: space.lg, gap: space.lg, maxWidth: 720, width: '100%', alignSelf: 'center', paddingBottom: space.xxl },
   statRow: { flexDirection: 'row', gap: space.sm },
-  stat: { flex: 1, backgroundColor: colors.surface, borderRadius: radius.md, padding: space.md, alignItems: 'center' },
+  stat: {
+    flex: 1,
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    padding: space.md,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderBottomWidth: 3,
+    borderBottomColor: colors.primarySoft,
+  },
   statValue: { fontSize: font.xxl, fontWeight: '900', color: colors.primaryDark },
   statUnit: { fontSize: font.sm, fontWeight: '700', color: colors.textSub },
   statLabel: { fontSize: font.xs, color: colors.textSub, marginTop: 2 },
@@ -378,7 +426,20 @@ export const styles = StyleSheet.create({
     paddingHorizontal: space.md,
     minHeight: 48,
   },
-  issueIcon: { fontSize: 20 },
+  issueIcon: {
+    fontSize: 17,
+    width: 34,
+    height: 34,
+    lineHeight: 34,
+    textAlign: 'center',
+    borderRadius: 17,
+    backgroundColor: colors.surface,
+    overflow: 'hidden',
+  },
+  hero: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.xl, gap: space.md, maxWidth: 720, width: '100%', alignSelf: 'center' },
+  heroHello: { fontSize: font.sm, color: colors.textSub, fontWeight: '700' },
+  heroTitle: { fontSize: 30, fontWeight: '900', color: colors.primaryDark, letterSpacing: 2, marginTop: 2 },
+  heroSub: { fontSize: font.xs, color: colors.textSub, marginTop: 2 },
   issueText: { flex: 1, fontSize: font.md, fontWeight: '700', color: colors.text },
   issueCount: { fontSize: font.sm, color: colors.textSub, fontWeight: '700' },
   big: { fontSize: 34, fontWeight: '900', color: colors.text },
