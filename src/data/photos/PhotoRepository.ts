@@ -31,8 +31,12 @@ export interface PhotoRepository {
   /** 写真のメタデータを新しい順にページごとに読む（画像は読み込まない） */
   getPhotos(cursor: string | null, limit: number): Promise<PhotoPage>;
 
-  /** 画面に表示するための URI。参照できなくなっていたら null */
-  getDisplayUri(assetId: string): Promise<string | null>;
+  /**
+   * 画面に表示するための URI。すぐに返す（1枚ごとに OS へ問い合わせない：一覧を速く出すため）。
+   * 削除などで実際には読めないこともあり、そのときは表示側で「参照不可」にする。
+   * 作れないとき（ブラウザ版で、ページを開き直して見えなくなった写真など）は null
+   */
+  getDisplayUri(assetId: string): string | null;
 
   /** 写真ライブラリが変わったら呼ばれる。戻り値の関数で購読をやめる */
   watchLibraryChanges(listener: () => void): () => void;

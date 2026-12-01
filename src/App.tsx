@@ -7,8 +7,11 @@ import { AppProvider, useApp } from './state/AppContext';
 import { Button, EmptyState, Loading } from './ui/components/basics';
 import { TabBar } from './ui/components/frame';
 import { NavigationProvider, useNav } from './ui/navigation';
-import { FavoritesScreen, FilteredPhotosScreen, HomeScreen, OrganizeScreen, PhotosScreen } from './ui/screens/MainScreens';
+import { AlbumDetailScreen, AlbumsScreen, ChildDetailScreen, FavoritesScreen } from './ui/screens/AlbumScreens';
+import { FilteredPhotosScreen, HomeScreen, OrganizeScreen, PhotosScreen } from './ui/screens/MainScreens';
 import { PhotoDetailScreen } from './ui/screens/PhotoDetailScreen';
+import { SearchScreen } from './ui/screens/SearchScreen';
+import { GroupDetailScreen, SimilarGroupsScreen } from './ui/screens/SimilarScreens';
 import { SettingsScreen } from './ui/screens/SettingsScreen';
 import { OnboardingScreen, PermissionScreen } from './ui/screens/StartScreens';
 import { colors } from './ui/theme';
@@ -18,12 +21,18 @@ function Main() {
   const top = nav.stack[nav.stack.length - 1];
   if (top?.name === 'photo') return <PhotoDetailScreen photoId={top.photoId} />;
   if (top?.name === 'filtered') return <FilteredPhotosScreen filter={top.filter} title={top.title} />;
+  if (top?.name === 'favorites') return <FavoritesScreen />;
+  if (top?.name === 'album') return <AlbumDetailScreen albumId={top.albumId} />;
+  if (top?.name === 'child') return <ChildDetailScreen childId={top.childId} />;
+  if (top?.name === 'groups') return <SimilarGroupsScreen />;
+  if (top?.name === 'group') return <GroupDetailScreen groupId={top.groupId} />;
+  if (top?.name === 'search') return <SearchScreen />;
   return (
     <View style={{ flex: 1 }}>
       <View style={{ flex: 1 }}>
         {nav.tab === 'home' && <HomeScreen />}
         {nav.tab === 'photos' && <PhotosScreen />}
-        {nav.tab === 'favorites' && <FavoritesScreen />}
+        {nav.tab === 'albums' && <AlbumsScreen />}
         {nav.tab === 'organize' && <OrganizeScreen />}
         {nav.tab === 'settings' && <SettingsScreen />}
       </View>

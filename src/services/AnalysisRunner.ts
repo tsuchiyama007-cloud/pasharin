@@ -2,6 +2,7 @@
  * 端末内の品質チェックを、少しずつ順番に進める（TECHNICAL_DESIGN 7.2・7.3）。
  *
  * - 一度に少しずつ（batchSize 枚）解析し、1枚ごとに画面の処理へ順番を譲る（画面の操作を優先）
+ * - スクロール中など、ユーザーが操作している間は次の写真に進まずに待つ（waitForIdle）
  * - 結果は1枚ずつ DB に保存するので、途中でアプリを閉じても、次は続きから再開できる
  * - 同じ写真・同じ版の結果は使い回す。写真が編集されたり、解析の版を上げたりしたものだけやり直す
  * - バッテリー残量が少ないときなどは一時停止する（shouldPause）
@@ -29,6 +30,8 @@ export interface AnalysisRunnerDeps {
   shouldPause?: () => Promise<string | null>;
   /** 1枚ごとに画面の処理へ順番を譲る */
   yieldToUi?: () => Promise<void>;
+  /** ユーザーの操作が落ち着くまで待つ（スクロール中に解析で画面が重くならないように） */
+  waitForIdle?: () => Promise<void>;
   now?: () => number;
   batchSize?: number;
 }
@@ -46,6 +49,7 @@ export class AnalysisRunner {
     this.deps = {
       shouldPause: async () => null,
       yieldToUi: defaultYield,
+      waitForIdle: async () => {},
       now: Date.now,
       batchSize: 4,
       ...deps,
@@ -99,6 +103,7 @@ export class AnalysisRunner {
         if (batch.length === 0) return this.set({ status: 'done', pauseReason: null });
 
         for (const photo of batch) {
+          await this.deps.waitForIdle();
           if (this.stopRequested) break;
           await this.analyzeOne(photo);
           this.set({ processed: this.state.processed + 1 });

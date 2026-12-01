@@ -156,7 +156,7 @@ export function createWebPhotoRepository(options: { demo: boolean; baseUrl?: str
       return { items, nextCursor: offset + limit < list.length ? String(offset + limit) : null };
     },
 
-    async getDisplayUri(assetId) {
+    getDisplayUri(assetId) {
       if (assetId.startsWith('demo:')) return demo ? new URL(`demo/${assetId.slice(5)}`, base).toString() : null;
       return files.get(assetId)?.url ?? null;
     },

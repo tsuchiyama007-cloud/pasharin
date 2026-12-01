@@ -3,7 +3,7 @@ import type { PhotoRepository } from '../src/data/photos/PhotoRepository';
 import { QUALITY_MODEL_VERSION, type GrayImage } from '../src/domain/quality';
 import type { LibraryPhoto, PhotoPermissionState } from '../src/domain/types';
 import { AnalysisRunner } from '../src/services/AnalysisRunner';
-import { SYNC_PAGE_SIZE, SyncService } from '../src/services/SyncService';
+import { SYNC_PAGE_SIZE, SyncService, syncChanged } from '../src/services/SyncService';
 import { libPhoto } from './helpers/fixtures';
 
 /** テスト用の写真ライブラリ */
@@ -21,13 +21,22 @@ function fakeRepo(initial: LibraryPhoto[], permission: PhotoPermissionState = 'g
       const items = state.photos.slice(offset, offset + limit);
       return { items, nextCursor: offset + limit < state.photos.length ? String(offset + limit) : null };
     },
-    getDisplayUri: async (id) => (state.photos.some((p) => p.assetId === id) ? `uri://${id}` : null),
+    getDisplayUri: (id) => (state.photos.some((p) => p.assetId === id) ? `uri://${id}` : null),
     watchLibraryChanges: () => () => {},
   };
   return { repo, state };
 }
 
 describe('同期', () => {
+  test('何も変わっていない同期は「変化なし」（画面を読み直さない）', async () => {
+    const { repo } = fakeRepo([libPhoto(), libPhoto()]);
+    const sync = new SyncService(repo, new MemoryDatabase());
+    expect(syncChanged(await sync.sync())).toBe(true);
+    const again = await sync.sync();
+    expect(again).toMatchObject({ inserted: 0, updated: 0, unavailable: 0 });
+    expect(syncChanged(again)).toBe(false);
+  });
+
   test('ページごとに読んで登録し、消えた写真は参照不可にする', async () => {
     const photos = Array.from({ length: SYNC_PAGE_SIZE * 2 + 5 }, () => libPhoto());
     const { repo, state } = fakeRepo(photos);
@@ -98,11 +107,11 @@ async function setup(photos: LibraryPhoto[], opts: Partial<ConstructorParameters
   const { repo } = fakeRepo(photos);
   const db = new MemoryDatabase();
   await new SyncService(repo, db).sync();
-  const loadGray = jest.fn(async (uri: string) => {
+  const loadGray = jest.fn(async (uri: string, _size?: unknown) => {
     if (uri.includes('broken')) throw new Error('読み込み失敗');
     return grayOf(uri.includes('dark') ? 'dark' : 'ok');
   });
-  const runner = new AnalysisRunner({ db, getUri: repo.getDisplayUri, loadGray, yieldToUi: async () => {}, batchSize: 2, ...opts });
+  const runner = new AnalysisRunner({ db, getUri: async (id: string) => repo.getDisplayUri(id), loadGray, yieldToUi: async () => {}, batchSize: 2, ...opts });
   return { db, runner, loadGray };
 }
 
@@ -147,6 +156,21 @@ describe('解析の実行', () => {
     expect(loadGray).toHaveBeenCalledTimes(6);
   });
 
+  test('ユーザーの操作中は、落ち着くまで次の写真に進まない', async () => {
+    const order: string[] = [];
+    const { runner } = await setup([libPhoto(), libPhoto()], {
+      waitForIdle: async () => {
+        order.push('wait');
+      },
+      loadGray: async () => {
+        order.push('load');
+        return grayOf('ok');
+      },
+    });
+    await runner.start();
+    expect(order).toEqual(['wait', 'load', 'wait', 'load']);
+  });
+
   test('バッテリーが少ないなどの理由があれば、始めずに一時停止する', async () => {
     const { runner, loadGray } = await setup([libPhoto()], { shouldPause: async () => 'バッテリー残量が少ないため' });
     await runner.start();
@@ -160,7 +184,7 @@ describe('解析の実行', () => {
     const db = new MemoryDatabase();
     await new SyncService(repo, db).sync();
     state.photos = [photos[1]]; // x が消えた（同期前）
-    const runner = new AnalysisRunner({ db, getUri: repo.getDisplayUri, loadGray: async () => grayOf('ok'), yieldToUi: async () => {} });
+    const runner = new AnalysisRunner({ db, getUri: async (id: string) => repo.getDisplayUri(id), loadGray: async () => grayOf('ok'), yieldToUi: async () => {} });
     await runner.start();
     expect((await db.getAnalysis((await db.getPhotoByAssetId('x'))!.id))!.error).toBe('写真を参照できません');
     expect((await db.getAnalysis((await db.getPhotoByAssetId('y'))!.id))!.status).toBe('completed');

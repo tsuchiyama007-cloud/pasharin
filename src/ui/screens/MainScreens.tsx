@@ -15,7 +15,7 @@ import { colors, font, radius, space } from '../theme';
 
 /** 品質チェックの集計を読む */
 function useAnalysisStats(): AnalysisStats | null {
-  const { services, dataVersion } = useApp();
+  const { services, dataVersion, analysisVersion } = useApp();
   const [stats, setStats] = useState<AnalysisStats | null>(null);
   useEffect(() => {
     let alive = true;
@@ -23,8 +23,22 @@ function useAnalysisStats(): AnalysisStats | null {
     return () => {
       alive = false;
     };
-  }, [services, dataVersion]);
+  }, [services, dataVersion, analysisVersion]);
   return stats;
+}
+
+/** 似ている写真のグループ数 */
+function useGroupCount(): number | null {
+  const { services, dataVersion, analysisVersion } = useApp();
+  const [n, setN] = useState<number | null>(null);
+  useEffect(() => {
+    let alive = true;
+    services?.db.countGroups().then((c) => alive && setN(c), () => {});
+    return () => {
+      alive = false;
+    };
+  }, [services, dataVersion, analysisVersion]);
+  return n;
 }
 
 /** 一部だけ許可のときの案内 */
@@ -98,7 +112,7 @@ export function HomeScreen() {
 
         <View style={styles.statRow}>
           <StatCard label="写真" value={counts?.all} unit="枚" onPress={() => nav.setTab('photos')} />
-          <StatCard label="お気に入り" value={counts?.fav} unit="枚" onPress={() => nav.setTab('favorites')} />
+          <StatCard label="お気に入り" value={counts?.fav} unit="枚" onPress={() => nav.push({ name: 'favorites' })} />
           <StatCard label="チェック済み" value={stats ? Math.round(progress * 100) : undefined} unit="%" onPress={() => nav.setTab('organize')} />
         </View>
 
@@ -169,13 +183,26 @@ const UNITS: { unit: GroupUnit; label: string }[] = [
 
 export function PhotosScreen() {
   const app = useApp();
+  const nav = useNav();
   const [unit, setUnit] = useState<GroupUnit>('day');
   return (
     <View style={{ flex: 1 }}>
       <ScreenHeader
         title="写真"
         right={
-          <View style={{ flexDirection: 'row', gap: space.xs }}>
+          <View style={{ flexDirection: 'row', gap: space.xs, alignItems: 'center' }}>
+            <Pressable
+              testID="open-search"
+              accessibilityRole="button"
+              accessibilityLabel="検索"
+              onPress={() => nav.push({ name: 'search' })}
+              style={styles.searchButton}
+              hitSlop={6}
+            >
+              <Text style={{ fontSize: 18 }} accessible={false}>
+                🔍
+              </Text>
+            </Pressable>
             {UNITS.map((u) => (
               <Chip key={u.unit} label={u.label} selected={unit === u.unit} onPress={() => setUnit(u.unit)} />
             ))}
@@ -203,20 +230,6 @@ export function PhotosScreen() {
   );
 }
 
-export function FavoritesScreen() {
-  return (
-    <View style={{ flex: 1 }}>
-      <ScreenHeader title="お気に入り" subtitle="写真を開いて ☆ を押すと追加できます" />
-      <PhotoGrid
-        testID="favorites-grid"
-        filter={{ kind: 'favorites' }}
-        unit="month"
-        empty={<EmptyState emoji="⭐" title="お気に入りはまだありません" message="写真を開いて「お気に入りに追加」を押すと、ここに集まります。" />}
-      />
-    </View>
-  );
-}
-
 export function FilteredPhotosScreen({ filter, title }: { filter: PhotoFilter; title: string }) {
   const nav = useNav();
   return (
@@ -235,6 +248,7 @@ export function OrganizeScreen() {
   const done = stats ? stats.completed + stats.failed : 0;
   const finished = !!stats && stats.total > 0 && done >= stats.total;
   const runner_ = app.services?.runner;
+  const groupCount = useGroupCount();
 
   const statusText =
     runner.status === 'running'
@@ -297,6 +311,27 @@ export function OrganizeScreen() {
         </Card>
 
         <Card>
+          <SectionTitle>似ている写真・ベストショット</SectionTitle>
+          <Text style={[styles.muted, { marginBottom: space.md }]}>
+            連写や続けて撮った似ている写真をまとめ、いちばん見返しやすい1枚（👑 おすすめ）を選びます。
+          </Text>
+          <Pressable
+            testID="open-groups"
+            accessibilityRole="button"
+            onPress={() => nav.push({ name: 'groups' })}
+            style={({ pressed }) => [styles.issue, pressed && { opacity: 0.7 }]}
+          >
+            <Text style={styles.issueIcon} accessible={false}>
+              🧩
+            </Text>
+            <Text style={styles.issueText}>似ている写真</Text>
+            <Text style={styles.issueCount} testID="group-count">
+              {groupCount ?? '–'}組 ›
+            </Text>
+          </Pressable>
+        </Card>
+
+        <Card>
           <SectionTitle>見直し候補</SectionTitle>
           <Text style={[styles.muted, { marginBottom: space.md }]}>
             候補を表示するだけで、写真を消したり変えたりはしません。夜景やわざとぼかした写真が入ることもあります。
@@ -347,4 +382,14 @@ export const styles = StyleSheet.create({
   issueText: { flex: 1, fontSize: font.md, fontWeight: '700', color: colors.text },
   issueCount: { fontSize: font.sm, color: colors.textSub, fontWeight: '700' },
   big: { fontSize: 34, fontWeight: '900', color: colors.text },
+  searchButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 999,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    borderColor: colors.border,
+  },
 });

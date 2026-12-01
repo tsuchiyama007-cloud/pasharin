@@ -19,8 +19,13 @@ export interface SyncSummary {
   permission: PhotoPermissionState;
   seen: number;
   inserted: number;
+  /** 内容が変わった写真の枚数 */
+  updated: number;
   unavailable: number;
 }
+
+/** 同期で何か変わったか（変わっていなければ、画面を読み直さなくてよい） */
+export const syncChanged = (s: SyncSummary) => s.inserted + s.updated + s.unavailable > 0;
 
 export class SyncService {
   private running: Promise<SyncSummary> | null = null;
@@ -55,7 +60,7 @@ export class SyncService {
   private async syncOnce(): Promise<SyncSummary> {
     const permission = await this.repo.getPermissionState();
     if (permission !== 'granted' && permission !== 'limited') {
-      return { status: 'no_permission', permission, seen: 0, inserted: 0, unavailable: 0 };
+      return { status: 'no_permission', permission, seen: 0, inserted: 0, updated: 0, unavailable: 0 };
     }
     const run = Number((await this.db.getSetting('sync.run')) ?? '0') + 1;
     await this.db.setSetting('sync.run', String(run));
@@ -63,16 +68,18 @@ export class SyncService {
     let cursor: string | null = null;
     let seen = 0;
     let inserted = 0;
+    let updated = 0;
     do {
       const page = await this.repo.getPhotos(cursor, SYNC_PAGE_SIZE);
       const r = await this.db.upsertLibraryPhotos(this.repo.platform, page.items, run, this.now());
       seen += page.items.length;
       inserted += r.inserted;
+      updated += r.updated;
       cursor = page.nextCursor;
     } while (cursor);
 
     const unavailable = await this.db.markUnseen(run, permission === 'limited' ? 'permission_limited' : 'missing');
     await this.db.setSetting('sync.lastAt', String(this.now()));
-    return { status: 'synced', permission, seen, inserted, unavailable };
+    return { status: 'synced', permission, seen, inserted, updated, unavailable };
   }
 }

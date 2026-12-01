@@ -5,8 +5,10 @@
  * - 一度リリースした版の SQL は書き換えない。変更は新しい版を末尾に足す
  * - 表や列を消すときは、データを移してから
  *
- * MVP では photos / ai_analyses / app_settings だけを作る。
- * 子ども・人物・イベント・アルバムなどの表は、その機能を作るときに版を足して追加する（SPEC_NOTES.md 参照）。
+ * 版1：photos / ai_analyses / app_settings（MVP）
+ * 版2：似ている写真（photo_groups / photo_group_items）、アルバム（albums / album_photos）、
+ *      子ども（children / photo_children）、一覧を速く並べるための索引
+ * 人物・イベントなどの表は、その機能を作るときに版を足して追加する（SPEC_NOTES.md 参照）。
  */
 export interface Migration {
   version: number;
@@ -62,6 +64,59 @@ CREATE TABLE IF NOT EXISTS app_settings (
   value TEXT NOT NULL,
   updated_at INTEGER NOT NULL
 );
+`,
+  },
+  {
+    version: 2,
+    description: '似ている写真・アルバム・子ども・一覧の並び順の索引',
+    sql: `
+CREATE INDEX IF NOT EXISTS idx_photos_list_order ON photos(availability, COALESCE(created_at, 0) DESC, id DESC);
+
+CREATE TABLE IF NOT EXISTS photo_groups (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  group_type TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS photo_group_items (
+  group_id INTEGER NOT NULL REFERENCES photo_groups(id) ON DELETE CASCADE,
+  photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+  score INTEGER NOT NULL,
+  is_recommended_best INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (group_id, photo_id)
+);
+CREATE INDEX IF NOT EXISTS idx_photo_group_items_photo ON photo_group_items(photo_id);
+
+CREATE TABLE IF NOT EXISTS albums (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  description TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS album_photos (
+  album_id INTEGER NOT NULL REFERENCES albums(id) ON DELETE CASCADE,
+  photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  added_at INTEGER NOT NULL,
+  PRIMARY KEY (album_id, photo_id)
+);
+CREATE INDEX IF NOT EXISTS idx_album_photos_order ON album_photos(album_id, sort_order);
+CREATE INDEX IF NOT EXISTS idx_album_photos_photo ON album_photos(photo_id);
+
+CREATE TABLE IF NOT EXISTS children (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  display_name TEXT NOT NULL,
+  birthday TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS photo_children (
+  photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+  child_id INTEGER NOT NULL REFERENCES children(id) ON DELETE CASCADE,
+  added_at INTEGER NOT NULL,
+  PRIMARY KEY (photo_id, child_id)
+);
+CREATE INDEX IF NOT EXISTS idx_photo_children_child ON photo_children(child_id);
 `,
   },
 ];

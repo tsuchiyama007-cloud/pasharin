@@ -73,6 +73,9 @@ export function PermissionScreen() {
             ブラウザからはスマホの写真ライブラリを直接読めないため、見たい写真を選んでください。選んだ写真はこのブラウザの中だけで使い、どこにも送りません。
           </Text>
           <View style={{ gap: space.sm, marginTop: space.lg }}>
+            {app.permission === 'limited' ? (
+              <Button label="今の写真のまま続ける" onPress={app.continueToMain} testID="web-continue" />
+            ) : null}
             {/* ファイル選択はボタンを押したその場で開く必要があるため、busy 表示はしない */}
             <Button label="写真を選ぶ" onPress={() => void app.requestPermission()} testID="web-pick" />
             <Button label="お試し写真で試す" kind="secondary" onPress={() => run(() => app.setDemoEnabled(true))} loading={busy} testID="web-demo" />

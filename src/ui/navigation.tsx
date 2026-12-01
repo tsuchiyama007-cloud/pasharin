@@ -7,11 +7,17 @@ import { BackHandler } from 'react-native';
 
 import type { PhotoFilter } from '../domain/types';
 
-export type TabName = 'home' | 'photos' | 'favorites' | 'organize' | 'settings';
+export type TabName = 'home' | 'photos' | 'albums' | 'organize' | 'settings';
 
 export type Route =
   | { name: 'photo'; photoId: number }
-  | { name: 'filtered'; filter: PhotoFilter; title: string };
+  | { name: 'filtered'; filter: PhotoFilter; title: string }
+  | { name: 'favorites' }
+  | { name: 'album'; albumId: number }
+  | { name: 'child'; childId: number }
+  | { name: 'groups' }
+  | { name: 'group'; groupId: number }
+  | { name: 'search' };
 
 interface Nav {
   tab: TabName;

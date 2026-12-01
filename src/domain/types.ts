@@ -77,8 +77,79 @@ export interface AnalysisRecord {
   updatedAt: number;
 }
 
+/** 検索の条件（指定しない項目は null／undefined） */
+export interface SearchCriteria {
+  /** ファイル名・アルバム名・子どもの名前に含まれる言葉 */
+  text?: string;
+  /** 撮影日時の範囲（ミリ秒。from 以上 to 未満） */
+  from?: number | null;
+  to?: number | null;
+  childId?: number | null;
+  albumId?: number | null;
+  favoritesOnly?: boolean;
+  label?: QualityLabel | null;
+}
+
 /** 写真一覧の絞り込み */
 export type PhotoFilter =
   | { kind: 'all' }
   | { kind: 'favorites' }
-  | { kind: 'quality'; label: QualityLabel };
+  | { kind: 'quality'; label: QualityLabel }
+  | { kind: 'album'; albumId: number }
+  | { kind: 'child'; childId: number }
+  | { kind: 'group'; groupId: number }
+  | { kind: 'search'; criteria: SearchCriteria };
+
+/** ユーザーが作るアルバム */
+export interface Album {
+  id: number;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface AlbumSummary extends Album {
+  /** 参照できる写真の枚数 */
+  count: number;
+  /** 表紙（いちばん新しい写真） */
+  cover: PhotoRecord | null;
+}
+
+/** 登録した子ども（表示名と、任意で誕生日） */
+export interface Child {
+  id: number;
+  displayName: string;
+  /** 「YYYY-MM-DD」。登録しないときは null */
+  birthday: string | null;
+}
+
+export interface ChildSummary extends Child {
+  count: number;
+  cover: PhotoRecord | null;
+}
+
+/** 似ている写真のグループ */
+export interface GroupSummary {
+  id: number;
+  type: 'similar' | 'burst';
+  /** 参照できる写真の枚数 */
+  count: number;
+  /** おすすめ（ベストショット候補）。参照できなければ null */
+  best: PhotoRecord | null;
+  /** 一覧に並べる写真（おすすめを先頭に、最大 5 枚） */
+  preview: PhotoRecord[];
+}
+
+export interface PhotoGroupInfo {
+  groupId: number;
+  type: 'similar' | 'burst';
+  count: number;
+  isBest: boolean;
+  bestPhotoId: number | null;
+}
+
+export interface GroupMember {
+  photo: PhotoRecord;
+  score: number;
+  isBest: boolean;
+}

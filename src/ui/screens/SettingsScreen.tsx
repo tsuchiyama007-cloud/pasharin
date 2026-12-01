@@ -74,7 +74,7 @@ export function SettingsScreen() {
             '写真をアプリの中にコピーしません。スマホの写真をそのまま参照します。',
             '写真をインターネットに送信しません（クラウドでの解析は使っていません）。',
             'アプリが写真を削除・変更することはありません。',
-            'アプリが保存するのは、写真の参照情報・お気に入り・チェック結果・設定だけです。',
+            'アプリが保存するのは、写真の参照情報・お気に入り・チェック結果・アルバム・子どもの名前と誕生日・設定だけです。',
             '広告はまだ表示していません。',
           ].map((t) => (
             <Text key={t} style={styles.bullet}>
@@ -85,7 +85,7 @@ export function SettingsScreen() {
 
         <Card>
           <Text style={styles.cardTitle}>データ</Text>
-          <Text style={styles.body}>お気に入り・チェック結果・設定など、アプリの中のデータを削除します。スマホの写真は消えません。</Text>
+          <Text style={styles.body}>お気に入り・チェック結果・アルバム・子どもの登録・設定など、アプリの中のデータを削除します。スマホの写真は消えません。</Text>
           <Button label="アプリ内のデータを削除" kind="danger" onPress={() => setConfirm(true)} style={{ marginTop: space.md }} testID="reset-data" />
           {done ? (
             <View style={{ marginTop: space.md }}>
@@ -94,13 +94,23 @@ export function SettingsScreen() {
           ) : null}
         </Card>
 
+        <Card>
+          <Text style={styles.cardTitle}>はじめの画面</Text>
+          <Text style={styles.body}>
+            {app.isWeb
+              ? 'アプリの説明と、「お試し写真で試す／写真を選ぶ」の画面に戻ります。お気に入りやアルバムは消えません。'
+              : 'アプリの説明の画面に戻ります。お気に入りやアルバムは消えません。'}
+          </Text>
+          <Button label="最初の案内画面に戻る" kind="secondary" onPress={app.showOnboarding} style={{ marginTop: space.md }} testID="show-onboarding" />
+        </Card>
+
         <Text style={styles.version}>ぱしゃりん バージョン {Constants.expoConfig?.version ?? '-'}</Text>
       </ScrollView>
 
       <ConfirmDialog
         visible={confirm}
         title="アプリ内のデータを削除しますか？"
-        message="お気に入りとチェック結果がすべて消えます。元に戻せません。スマホの写真は削除されません。"
+        message="お気に入り・チェック結果・アルバム・子どもの登録がすべて消えます。元に戻せません。スマホの写真は削除されません。"
         confirmLabel="削除する"
         danger
         onCancel={() => setConfirm(false)}

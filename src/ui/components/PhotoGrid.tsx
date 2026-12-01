@@ -5,10 +5,11 @@
  */
 import { Image } from 'expo-image';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, FlatList, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
+import { ageAt, formatAge } from '../../domain/age';
 import { groupByDate, type GroupUnit } from '../../domain/dateGrouping';
-import type { PhotoFilter, PhotoRecord } from '../../domain/types';
+import type { ChildSummary, PhotoFilter, PhotoRecord } from '../../domain/types';
 import { useApp } from '../../state/AppContext';
 import { useNav } from '../navigation';
 import { colors, font, space } from '../theme';
@@ -16,52 +17,61 @@ import { colors, font, space } from '../theme';
 export const PAGE_SIZE = 120;
 const GAP = 3;
 
-/** 写真1枚の表示用 URI を取る */
-export function useDisplayUri(assetId: string): string | null | undefined {
+/** 写真1枚の表示用 URI（すぐに決まる） */
+export function useDisplayUri(assetId: string): string | null {
   const { services } = useApp();
-  const [uri, setUri] = useState<string | null | undefined>(undefined);
-  useEffect(() => {
-    let alive = true;
-    setUri(undefined);
-    services?.repo.getDisplayUri(assetId).then(
-      (u) => alive && setUri(u),
-      () => alive && setUri(null),
-    );
-    return () => {
-      alive = false;
-    };
-  }, [services, assetId]);
-  return uri;
+  return services?.repo.getDisplayUri(assetId) ?? null;
 }
 
-export const PhotoThumb = memo(function PhotoThumb({ photo, size, onPress }: { photo: PhotoRecord; size: number; onPress?: () => void }) {
+export const PhotoThumb = memo(function PhotoThumb(props: { photo: PhotoRecord; size: number; onPress?: () => void; badge?: string }) {
+  const { photo, size, onPress, badge } = props;
   const uri = useDisplayUri(photo.assetId);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [uri]);
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="imagebutton"
-      accessibilityLabel={`${photo.filename ?? '写真'}${photo.isFavorite ? '（お気に入り）' : ''}`}
+      accessibilityLabel={`${photo.filename ?? '写真'}${photo.isFavorite ? '（お気に入り）' : ''}${badge ? '（おすすめ）' : ''}`}
       style={{ width: size, height: size, backgroundColor: colors.placeholder, borderRadius: 4, overflow: 'hidden' }}
     >
-      {uri ? (
-        <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="cover" recyclingKey={photo.assetId} transition={120} />
-      ) : uri === null ? (
+      {uri && !failed ? (
+        <Image
+          source={{ uri }}
+          style={StyleSheet.absoluteFill}
+          contentFit="cover"
+          recyclingKey={photo.assetId}
+          transition={80}
+          cachePolicy="memory-disk"
+          onError={() => setFailed(true)}
+        />
+      ) : (
         <View style={styles.missing}>
           <Text style={styles.missingText}>参照不可</Text>
         </View>
-      ) : null}
+      )}
       {photo.isFavorite ? (
         <Text style={styles.star} accessible={false}>
           ★
         </Text>
       ) : null}
+      {badge ? (
+        <View style={styles.badge}>
+          <Text style={styles.badgeText} accessible={false}>
+            {badge}
+          </Text>
+        </View>
+      ) : null}
     </Pressable>
   );
 });
 
+/** 品質チェックの結果に左右される絞り込みか（解析が進んだら読み直す必要がある） */
+const dependsOnAnalysis = (f: PhotoFilter) => f.kind === 'quality' || f.kind === 'group' || (f.kind === 'search' && !!f.criteria.label);
+
 /** 写真をページごとに読み込む */
 export function usePhotoPages(filter: PhotoFilter) {
-  const { services, dataVersion } = useApp();
+  const { services, dataVersion, analysisVersion } = useApp();
   const [photos, setPhotos] = useState<PhotoRecord[]>([]);
   const [total, setTotal] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -69,6 +79,7 @@ export function usePhotoPages(filter: PhotoFilter) {
   const loadedRef = useRef(0);
   const busyRef = useRef(false);
   const filterKey = JSON.stringify(filter);
+  const version = dependsOnAnalysis(filter) ? `${dataVersion}:${analysisVersion}` : String(dataVersion);
 
   // データが変わったら、今まで読んだ枚数ぶんを読み直す（スクロール位置を保つ）
   useEffect(() => {
@@ -93,7 +104,12 @@ export function usePhotoPages(filter: PhotoFilter) {
     return () => {
       alive = false;
     };
-  }, [services, dataVersion, filterKey]);
+  }, [services, version, filterKey]);
+
+  // 絞り込みが変わったら、読んだ枚数を数え直す
+  useEffect(() => {
+    loadedRef.current = 0;
+  }, [filterKey]);
 
   const loadMore = useCallback(async () => {
     if (!services || busyRef.current || total == null || loadedRef.current >= total) return;
@@ -110,7 +126,35 @@ export function usePhotoPages(filter: PhotoFilter) {
   return { photos, total, loading, error, loadMore };
 }
 
-type Row = { type: 'header'; key: string; title: string; count: number } | { type: 'row'; key: string; photos: PhotoRecord[] };
+/** 登録した子ども（画面で年齢を出すため） */
+export function useChildren(): ChildSummary[] {
+  const { services, dataVersion } = useApp();
+  const [children, setChildren] = useState<ChildSummary[]>([]);
+  useEffect(() => {
+    let alive = true;
+    services?.db.listChildren().then((c) => alive && setChildren(c), () => {});
+    return () => {
+      alive = false;
+    };
+  }, [services, dataVersion]);
+  return children;
+}
+
+/** 見出しに添える年齢（誕生日を登録した子ども、最大2人） */
+export function agesText(children: ChildSummary[], at: number | null): string | null {
+  if (at == null) return null;
+  const parts = children
+    .filter((c) => c.birthday)
+    .map((c) => {
+      const age = formatAge(ageAt(c.birthday!, at));
+      return age ? `${c.displayName} ${age}` : null;
+    })
+    .filter(Boolean)
+    .slice(0, 2);
+  return parts.length ? parts.join('・') : null;
+}
+
+type Row = { type: 'header'; key: string; title: string; sub: string | null; count: number } | { type: 'row'; key: string; photos: PhotoRecord[] };
 
 export function PhotoGrid(props: {
   filter: PhotoFilter;
@@ -121,6 +165,8 @@ export function PhotoGrid(props: {
 }) {
   const { filter, unit = 'day', header, empty, testID } = props;
   const { photos, total, loading, error, loadMore } = usePhotoPages(filter);
+  const app = useApp();
+  const children = useChildren();
   const { width } = useWindowDimensions();
   const nav = useNav();
   const contentWidth = Math.min(width, 1100) - space.md * 2;
@@ -130,21 +176,25 @@ export function PhotoGrid(props: {
   const rows = useMemo<Row[]>(() => {
     const out: Row[] = [];
     for (const g of groupByDate(photos, unit)) {
-      out.push({ type: 'header', key: `h-${g.key}`, title: g.title, count: g.items.length });
+      const sub = unit === 'year' ? null : agesText(children, g.items[g.items.length - 1].createdAt);
+      out.push({ type: 'header', key: `h-${g.key}`, title: g.title, sub, count: g.items.length });
       for (let i = 0; i < g.items.length; i += columns) {
         out.push({ type: 'row', key: `r-${g.key}-${g.items[i].id}`, photos: g.items.slice(i, i + columns) });
       }
     }
     return out;
-  }, [photos, unit, columns]);
+  }, [photos, unit, columns, children]);
 
   const renderItem = useCallback(
     ({ item }: { item: Row }) =>
       item.type === 'header' ? (
         <View style={styles.header}>
-          <Text style={styles.headerText} accessibilityRole="header">
-            {item.title}
-          </Text>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.headerText} accessibilityRole="header">
+              {item.title}
+            </Text>
+            {item.sub ? <Text style={styles.headerSub}>{item.sub}</Text> : null}
+          </View>
           <Text style={styles.headerCount}>{item.count}枚</Text>
         </View>
       ) : (
@@ -185,18 +235,43 @@ export function PhotoGrid(props: {
       }
       onEndReached={loadMore}
       onEndReachedThreshold={1.5}
-      initialNumToRender={12}
-      windowSize={9}
+      // スクロール中は解析を待たせ、表示を優先する
+      onScrollBeginDrag={app.markInteraction}
+      onMomentumScrollEnd={app.markInteraction}
+      onScroll={Platform.OS === 'web' ? app.markInteraction : undefined}
+      scrollEventThrottle={250}
+      initialNumToRender={10}
+      maxToRenderPerBatch={6}
+      updateCellsBatchingPeriod={30}
+      windowSize={7}
+      removeClippedSubviews={Platform.OS === 'android'}
       contentContainerStyle={[styles.content, { width: contentWidth + space.md * 2 }, rows.length === 0 && { flexGrow: 1 }]}
       style={{ alignSelf: 'stretch' }}
     />
   );
 }
 
+/** 見出しなしで写真を並べる（似ている写真のグループなど、少ない枚数用） */
+export function SimpleGrid(props: { photos: PhotoRecord[]; badges?: Record<number, string>; maxWidth?: number }) {
+  const { width } = useWindowDimensions();
+  const nav = useNav();
+  const contentWidth = Math.min(width, props.maxWidth ?? 720) - space.lg * 2;
+  const columns = Math.max(3, Math.min(6, Math.floor(contentWidth / 110)));
+  const size = Math.floor((contentWidth - GAP * (columns - 1)) / columns) - 1;
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: GAP }}>
+      {props.photos.map((p) => (
+        <PhotoThumb key={p.id} photo={p} size={size} badge={props.badges?.[p.id]} onPress={() => nav.push({ name: 'photo', photoId: p.id })} />
+      ))}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   content: { paddingHorizontal: space.md, alignSelf: 'center' },
-  header: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', paddingTop: space.lg, paddingBottom: space.sm },
+  header: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', paddingTop: space.lg, paddingBottom: space.sm, gap: space.sm },
   headerText: { fontSize: font.md, fontWeight: '800', color: colors.text },
+  headerSub: { fontSize: font.xs, color: colors.accent, fontWeight: '700', marginTop: 2 },
   headerCount: { fontSize: font.xs, color: colors.textSub },
   row: { flexDirection: 'row', marginBottom: GAP },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xl },
@@ -212,5 +287,14 @@ const styles = StyleSheet.create({
     textShadowColor: 'rgba(0,0,0,0.45)',
     textShadowRadius: 3,
   },
+  badge: {
+    position: 'absolute',
+    left: 4,
+    top: 4,
+    backgroundColor: colors.star,
+    borderRadius: 999,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+  },
+  badgeText: { fontSize: 11, fontWeight: '900', color: colors.text },
 });
-

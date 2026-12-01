@@ -15,8 +15,9 @@ import type { WebPhotoRepository } from '../data/photos/webPhotoRepository';
 import { loadGrayImage } from '../data/pixels/loadGrayImage';
 import type { PhotoPermissionState } from '../domain/types';
 import { AnalysisRunner } from '../services/AnalysisRunner';
+import { GroupingService } from '../services/GroupingService';
 import { checkPower } from '../services/powerCheck';
-import { SyncService, type SyncSummary } from '../services/SyncService';
+import { SyncService, syncChanged, type SyncSummary } from '../services/SyncService';
 
 export type Phase = 'loading' | 'onboarding' | 'permission' | 'main' | 'error';
 
@@ -31,14 +32,20 @@ interface Services {
   repo: PhotoRepository;
   sync: SyncService;
   runner: AnalysisRunner;
+  grouping: GroupingService;
 }
+
+/** ユーザーの操作（スクロールなど）が止まってから、解析を再開するまでの時間 */
+const IDLE_MS = 1200;
 
 export interface AppContextValue {
   phase: Phase;
   error: string | null;
   permission: PhotoPermissionState;
-  /** データが変わるたびに増える番号。画面はこれが変わったら読み直す */
+  /** 写真・お気に入り・アルバム・子どもが変わるたびに増える番号。画面はこれが変わったら読み直す */
   dataVersion: number;
+  /** 品質チェック・似ている写真の結果が変わるたびに増える番号 */
+  analysisVersion: number;
   syncing: boolean;
   lastSync: SyncSummary | null;
   autoAnalysis: boolean;
@@ -47,6 +54,14 @@ export interface AppContextValue {
   services: Services | null;
 
   completeOnboarding(): Promise<void>;
+  /** 最初の案内画面に戻る（データは消さない） */
+  showOnboarding(): void;
+  /** ブラウザ版：写真の選び方の画面から、今の写真のまま続ける */
+  continueToMain(): void;
+  /** アルバム・子どもなどを画面から変えたあとに呼ぶ（一覧を読み直させる） */
+  notifyDataChanged(): void;
+  /** スクロールなどの操作をしたときに呼ぶ（その間は解析を待たせる） */
+  markInteraction(): void;
   requestPermission(): Promise<void>;
   /** 一部だけ許可のとき、見せる写真を追加・変更する（ブラウザ版は写真を選ぶ） */
   changeSelection(): Promise<void>;
@@ -82,7 +97,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [demoEnabled, setDemoEnabledState] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const autoRef = useRef(true);
+  const [analysisVersion, setAnalysisVersion] = useState(0);
   const bump = useCallback(() => setDataVersion((v) => v + 1), []);
+  const bumpAnalysis = useCallback(() => setAnalysisVersion((v) => v + 1), []);
+  const lastInteraction = useRef(Date.now());
+  const firstRefresh = useRef(true);
 
   // 起動
   useEffect(() => {
@@ -97,10 +116,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const sync = new SyncService(repo, db);
         const runner = new AnalysisRunner({
           db,
-          getUri: (id) => repo.getDisplayUri(id),
+          getUri: async (id) => repo.getDisplayUri(id),
           loadGray: loadGrayImage,
           shouldPause: checkPower,
+          // 1枚ごとに少し間をあけ、サムネイルの表示を先に進める
+          yieldToUi: () => new Promise((r) => setTimeout(r, Platform.OS === 'web' ? 0 : 16)),
+          // スクロールなどの操作中は、操作が落ち着くまで待つ
+          waitForIdle: async () => {
+            for (;;) {
+              const rest = IDLE_MS - (Date.now() - lastInteraction.current);
+              if (rest <= 0) return;
+              await new Promise((r) => setTimeout(r, rest));
+            }
+          },
         });
+        const grouping = new GroupingService(db);
         const auto = (await db.getSetting(SETTINGS.autoAnalysis)) !== '0';
         const onboarded = (await db.getSetting(SETTINGS.onboardingDone)) === '1';
         const perm = await repo.getPermissionState();
@@ -108,7 +138,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         autoRef.current = auto;
         setAutoAnalysisState(auto);
         setDemoEnabledState(demo);
-        setServices({ db, repo, sync, runner });
+        setServices({ db, repo, sync, runner, grouping });
         setPermission(perm);
         setPhase(!onboarded ? 'onboarding' : hasAccess(perm) ? 'main' : 'permission');
       } catch (e) {
@@ -134,14 +164,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setPhase((p) => (p === 'main' ? 'permission' : p));
         return;
       }
-      bump();
+      // 何も変わっていなければ、一覧を読み直さない（アプリに戻るたびに重くならないように）
+      if (firstRefresh.current || syncChanged(summary)) {
+        firstRefresh.current = false;
+        bump();
+        bumpAnalysis();
+      }
+      lastInteraction.current = Date.now(); // 起動直後は一覧の表示を優先し、少し待ってから解析する
       if (autoRef.current) void services.runner.start();
+      else void services.grouping.rebuildIfNeeded().then((changed) => changed && bumpAnalysis());
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setSyncing(false);
     }
-  }, [services, bump]);
+  }, [services, bump, bumpAnalysis]);
 
   // メイン画面に入ったら同期。写真ライブラリが変わったら同期し直す
   useEffect(() => {
@@ -158,17 +195,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, [phase, services, refresh]);
 
-  // 解析の進み具合を画面に反映（10枚ごと・終わったとき）
+  // 解析の進み具合を画面に反映（10枚ごと・止まったとき）。終わったら似ている写真をまとめ直す
   useEffect(() => {
     if (!services) return;
     let last = 0;
     return services.runner.subscribe((s) => {
       if (s.status !== 'running' || s.processed - last >= 10) {
         last = s.processed;
-        bump();
+        bumpAnalysis();
+      }
+      if (s.status === 'done') {
+        void services.grouping.rebuildIfNeeded().then((changed) => changed && bumpAnalysis(), () => {});
       }
     });
-  }, [services, bump]);
+  }, [services, bumpAnalysis]);
 
   // アプリが裏に回ったら解析を止め、戻ってきたら許可を確かめて同期する
   useEffect(() => {
@@ -198,6 +238,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       error,
       permission,
       dataVersion,
+      analysisVersion,
       syncing,
       lastSync,
       autoAnalysis,
@@ -209,7 +250,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
       async completeOnboarding() {
         if (!s) return;
         await s.db.setSetting(SETTINGS.onboardingDone, '1');
-        setPhase(hasAccess(permission) ? 'main' : 'permission');
+        // ブラウザ版は、写真の選び方（お試し写真／写真を選ぶ）の画面を必ず通る
+        setPhase(Platform.OS !== 'web' && hasAccess(permission) ? 'main' : 'permission');
+      },
+
+      showOnboarding() {
+        void s?.runner.pause('案内画面を表示しています');
+        setPhase('onboarding');
+      },
+
+      continueToMain() {
+        if (hasAccess(permission)) setPhase('main');
+      },
+
+      notifyDataChanged: bump,
+
+      markInteraction() {
+        lastInteraction.current = Date.now();
       },
 
       async requestPermission() {
@@ -246,6 +303,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         bump();
       },
 
+
       async setAutoAnalysis(v) {
         if (!s) return;
         autoRef.current = v;
@@ -278,7 +336,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         await s.db.setSetting(SETTINGS.autoAnalysis, autoRef.current ? '1' : '0');
         if (s.repo.platform === 'web') await s.db.setSetting(SETTINGS.webDemo, demoEnabled ? '1' : '0');
         setLastSync(null);
+        firstRefresh.current = true;
         bump();
+        bumpAnalysis();
         await refresh();
       },
 
@@ -286,7 +346,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setAttempt((a) => a + 1);
       },
     };
-  }, [services, phase, error, permission, dataVersion, syncing, lastSync, autoAnalysis, demoEnabled, refresh, bump]);
+  }, [services, phase, error, permission, dataVersion, analysisVersion, syncing, lastSync, autoAnalysis, demoEnabled, refresh, bump, bumpAnalysis]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

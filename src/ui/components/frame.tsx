@@ -30,7 +30,7 @@ export function ScreenHeader({ title, subtitle, right, onBack }: { title: string
 const TABS: { name: TabName; label: string; icon: string }[] = [
   { name: 'home', label: 'ホーム', icon: '🏠' },
   { name: 'photos', label: '写真', icon: '🖼️' },
-  { name: 'favorites', label: 'お気に入り', icon: '⭐' },
+  { name: 'albums', label: 'アルバム', icon: '📒' },
   { name: 'organize', label: '整理', icon: '✨' },
   { name: 'settings', label: '設定', icon: '⚙️' },
 ];

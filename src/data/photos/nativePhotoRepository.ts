@@ -7,7 +7,6 @@
  */
 import { Platform as RNPlatform } from 'react-native';
 import {
-  Asset,
   AssetField,
   MediaType,
   Query,
@@ -25,7 +24,6 @@ import type { PhotoPage, PhotoRepository } from './PhotoRepository';
 const GRANULAR: ['photo'] = ['photo'];
 
 export function createNativePhotoRepository(): PhotoRepository {
-  const uriCache = new Map<string, string>();
   const platform = RNPlatform.OS === 'ios' ? 'ios' : 'android';
 
   return {
@@ -70,17 +68,11 @@ export function createNativePhotoRepository(): PhotoRepository {
       return { items, nextCursor: assets.length < limit ? null : String(offset + assets.length) } satisfies PhotoPage;
     },
 
-    async getDisplayUri(assetId) {
-      const cached = uriCache.get(assetId);
-      if (cached) return cached;
-      try {
-        const uri = await new Asset(assetId).getUri();
-        if (uriCache.size > 2000) uriCache.clear();
-        uriCache.set(assetId, uri);
-        return uri;
-      } catch {
-        return null; // 削除された・権限がなくなった
-      }
+    getDisplayUri(assetId) {
+      // iOS：ph://<localIdentifier> を渡すと、expo-image が PhotoKit から表示の大きさに合った画像をもらう
+      //      （元の写真ファイルを毎回取り出さないので速い。iCloud の写真もそのまま表示できる）
+      // Android：写真の ID がそのまま content:// の URI
+      return platform === 'ios' ? `ph://${assetId}` : assetId;
     },
 
     watchLibraryChanges(listener) {

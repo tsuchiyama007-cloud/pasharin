@@ -1,15 +1,18 @@
 /** 写真の詳細（大きな表示・撮影日時・お気に入り・品質チェックの結果） */
 import { Image } from 'expo-image';
 import { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
+import { ageAt, formatAge } from '../../domain/age';
 import { formatDateTime } from '../../domain/dateGrouping';
 import { QUALITY_LABEL_TEXT } from '../../domain/quality';
-import type { AnalysisRecord, PhotoRecord } from '../../domain/types';
+import type { AlbumSummary, AnalysisRecord, PhotoGroupInfo, PhotoRecord } from '../../domain/types';
 import { useApp } from '../../state/AppContext';
-import { Button, Card, EmptyState, Loading, Notice } from '../components/basics';
+import { Button, Card, Chip, EmptyState, Loading, Notice } from '../components/basics';
 import { ScreenHeader } from '../components/frame';
-import { useDisplayUri } from '../components/PhotoGrid';
+import { AlbumPickerSheet } from '../components/modals';
+import { useChildren, useDisplayUri } from '../components/PhotoGrid';
+import { GROUP_TYPE_TEXT } from './SimilarScreens';
 import { useNav } from '../navigation';
 import { colors, font, radius, space } from '../theme';
 
@@ -34,7 +37,7 @@ export function PhotoDetailScreen({ photoId }: { photoId: number }) {
     return () => {
       alive = false;
     };
-  }, [app.services, app.dataVersion, photoId]);
+  }, [app.services, app.dataVersion, app.analysisVersion, photoId]);
 
   return (
     <View style={{ flex: 1 }}>
@@ -50,21 +53,58 @@ export function PhotoDetailScreen({ photoId }: { photoId: number }) {
   );
 }
 
+/** この写真に付いているアルバム・子ども・似ている写真のグループ */
+function usePhotoLinks(photoId: number) {
+  const { services, dataVersion, analysisVersion } = useApp();
+  const [links, setLinks] = useState<{ albumIds: number[]; childIds: number[]; group: PhotoGroupInfo | null; albums: AlbumSummary[] }>({
+    albumIds: [],
+    childIds: [],
+    group: null,
+    albums: [],
+  });
+  useEffect(() => {
+    let alive = true;
+    const db = services?.db;
+    if (!db) return;
+    Promise.all([db.getAlbumIdsForPhoto(photoId), db.getChildIdsForPhoto(photoId), db.getGroupForPhoto(photoId), db.listAlbums()]).then(
+      ([albumIds, childIds, group, albums]) => alive && setLinks({ albumIds, childIds, group, albums }),
+      () => {},
+    );
+    return () => {
+      alive = false;
+    };
+  }, [services, dataVersion, analysisVersion, photoId]);
+  return links;
+}
+
 function Detail({ photo, analysis }: { photo: PhotoRecord; analysis: AnalysisRecord | null }) {
   const app = useApp();
+  const nav = useNav();
   const uri = useDisplayUri(photo.assetId);
+  const [imageFailed, setImageFailed] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const links = usePhotoLinks(photo.id);
+  const children = useChildren();
+  const db = app.services?.db;
+  const albumNames = links.albums.filter((a) => links.albumIds.includes(a.id)).map((a) => a.title);
   const { width, height } = useWindowDimensions();
   const w = Math.min(width, 900);
   const aspect = photo.width && photo.height ? photo.width / photo.height : 4 / 3;
   const imgH = Math.min(w / aspect, height * 0.6);
-  const unavailable = photo.availability !== 'available' || uri === null;
+  const unavailable = photo.availability !== 'available' || uri === null || imageFailed;
   const q = analysis?.status === 'completed' ? analysis.result : null;
 
   return (
     <ScrollView contentContainerStyle={{ paddingBottom: space.xxl }} testID="photo-detail">
       <View style={[styles.imageBox, { height: imgH, width: w }]}>
-        {uri ? (
-          <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="contain" accessibilityLabel={photo.filename ?? '写真'} />
+        {uri && !imageFailed ? (
+          <Image
+            source={{ uri }}
+            style={StyleSheet.absoluteFill}
+            contentFit="contain"
+            accessibilityLabel={photo.filename ?? '写真'}
+            onError={() => setImageFailed(true)}
+          />
         ) : unavailable ? (
           <Text style={styles.unavailable}>この写真は参照できません</Text>
         ) : null}
@@ -83,6 +123,63 @@ function Detail({ photo, analysis }: { photo: PhotoRecord; analysis: AnalysisRec
           onPress={() => void app.toggleFavorite(photo.id, !photo.isFavorite)}
           testID="favorite-toggle"
         />
+
+        <Card>
+          <Text style={styles.cardTitle}>アルバム</Text>
+          <Text style={styles.muted}>{albumNames.length ? albumNames.join('、') : 'どのアルバムにも入っていません'}</Text>
+          <Button label="アルバムに追加・外す" kind="secondary" onPress={() => setPicking(true)} style={{ marginTop: space.md }} testID="open-album-picker" />
+        </Card>
+
+        <Card>
+          <Text style={styles.cardTitle}>写っている子ども</Text>
+          {children.length === 0 ? (
+            <Text style={styles.muted}>「アルバム」タブで子どもを登録すると、ここで名前を付けられます。</Text>
+          ) : (
+            <>
+              <View style={styles.labelRow}>
+                {children.map((c) => {
+                  const on = links.childIds.includes(c.id);
+                  return (
+                    <Chip
+                      key={c.id}
+                      label={`${on ? '✓ ' : ''}${c.displayName}`}
+                      selected={on}
+                      onPress={async () => {
+                        await db?.setPhotoChild(c.id, photo.id, !on, Date.now());
+                        app.notifyDataChanged();
+                      }}
+                    />
+                  );
+                })}
+              </View>
+              {children
+                .filter((c) => c.birthday && photo.createdAt != null)
+                .map((c) => {
+                  const age = formatAge(ageAt(c.birthday!, photo.createdAt!));
+                  return (
+                    <Text key={c.id} style={styles.age} testID={`age-${c.id}`}>
+                      {c.displayName}：{age ? `この写真のとき ${age}` : '生まれる前の写真'}
+                    </Text>
+                  );
+                })}
+            </>
+          )}
+        </Card>
+
+        {links.group ? (
+          <Pressable
+            testID="open-photo-group"
+            accessibilityRole="button"
+            onPress={() => nav.push({ name: 'group', groupId: links.group!.groupId })}
+            style={({ pressed }) => [pressed && { opacity: 0.75 }]}
+          >
+            <Notice>
+              {links.group.isBest ? '👑 ' : ''}
+              {GROUP_TYPE_TEXT[links.group.type]}が{links.group.count}枚あります。
+              {links.group.isBest ? 'この写真がおすすめです。' : 'おすすめの写真と見比べられます。'} ›
+            </Notice>
+          </Pressable>
+        ) : null}
 
         <Card>
           <Text style={styles.cardTitle}>品質チェック</Text>
@@ -118,6 +215,22 @@ function Detail({ photo, analysis }: { photo: PhotoRecord; analysis: AnalysisRec
           <InfoRow label="ファイル名" value={photo.filename ?? '不明'} />
         </Card>
       </View>
+      <AlbumPickerSheet
+        visible={picking}
+        albums={links.albums}
+        selected={links.albumIds}
+        onClose={() => setPicking(false)}
+        onToggle={async (albumId, on) => {
+          await db?.setPhotoInAlbum(albumId, photo.id, on, Date.now());
+          app.notifyDataChanged();
+        }}
+        onCreate={async (title) => {
+          if (!db) return;
+          const id = await db.createAlbum(title, Date.now());
+          await db.setPhotoInAlbum(id, photo.id, true, Date.now());
+          app.notifyDataChanged();
+        }}
+      />
     </ScrollView>
   );
 }
@@ -148,4 +261,5 @@ const styles = StyleSheet.create({
   infoValue: { fontSize: font.sm, color: colors.text, fontWeight: '600', flexShrink: 1, textAlign: 'right' },
   note: { fontSize: font.xs, color: colors.textSub, marginTop: space.md },
   muted: { fontSize: font.sm, color: colors.textSub, lineHeight: 20 },
+  age: { fontSize: font.sm, color: colors.accent, fontWeight: '700', marginTop: space.xs },
 });
